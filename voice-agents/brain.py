@@ -216,10 +216,12 @@ def synthesize(text: str) -> bytes:
             f"Piper voice files nahi milein: {PIPER_MODEL}. "
             "piper-voices repo se Hindi voice download karke voices/ me rakho."
         )
+    # NOTE: do not pass --quiet. Current piper-tts (1.9.x) has no --quiet
+    # flag and silently truncates the audio to ~0.5s when it is passed.
     proc = subprocess.run(
         ["piper", "--model", PIPER_MODEL, "--config", PIPER_CONFIG,
-         "--output_file", "-", "--quiet"],
-        input=text.encode("utf-8"),
+         "--output_file", "-"],
+        input=(text.rstrip() + "\n").encode("utf-8"),
         capture_output=True,
     )
     if proc.returncode != 0:

@@ -29,7 +29,7 @@ function selectVoice(text, requestedVoice) {
     if (/[\u0900-\u097F]/.test(text)) {
         return 'hi-IN-SwaraNeural';
     }
-    return config.TTS_VOICE || 'en-US-JennyNeural';
+    return config.TTS_VOICE || 'hi-IN-SwaraNeural';
 }
 
 /**

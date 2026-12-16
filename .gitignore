@@ -41,6 +41,8 @@ wheels/
 # Audio Models (Large binary weights)
 voices/*.onnx
 voices/*.onnx.json
+voice-agents/voices/*.onnx
+voice-agents/voices/*.onnx.json
 *.wav
 *.mp3
 
