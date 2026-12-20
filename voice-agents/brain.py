@@ -1,5 +1,5 @@
 """
-Brain: Sunna (Whisper STT with Noise Suppression) -> Sochna (Groq LLM + tools) -> Bolna (Piper TTS)
+Brain: Sunna (Whisper STT with Noise Suppression) -> Sochna (local Hindi+Hinglish model / Groq LLM + tools) -> Bolna (Piper TTS)
 
 Audio format: Twilio 8kHz mu-law frames.
   - STT ke liye: 8kHz mu-law -> 16kHz PCM (Whisper ko 16k chahiye)
@@ -32,6 +32,7 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 PIPER_MODEL = os.getenv("PIPER_MODEL_PATH", "voices/hi_IN.onnx")
 PIPER_CONFIG = os.getenv("PIPER_CONFIG_PATH", "voices/hi_IN.onnx.json")
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "local")  # local | groq
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -151,6 +152,18 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
     Groq LLM call + tool-calling loop.
     Returns: agent ka jawab (text).
     """
+    # Local Hindi+Hinglish trained model (default). Tools isme nahi hain;
+    # booking tools chahiye to .env me LLM_PROVIDER=groq rakho.
+    if LLM_PROVIDER == "local":
+        try:
+            import local_model
+            if local_model.available():
+                return await asyncio.to_thread(
+                    local_model.local_reply, history, user_text)
+            print("[Brain LLM] Local adapter nahi mila, Groq par ja raha hu.")
+        except Exception as ex:
+            print(f"[Brain LLM] Local model error ({ex}), Groq fallback.")
+
     from tools_impl import dispatch
 
     messages = [{"role": "system", "content": agent["system_prompt"]}]

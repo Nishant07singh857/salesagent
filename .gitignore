@@ -60,3 +60,6 @@ Desktop.ini
 # Temporary files and logs
 *.log
 tmp/
+
+# Trained adapter binary (zip se alag rakho)
+voice-agents/model/**/*.safetensors

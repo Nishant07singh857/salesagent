@@ -1,0 +1,94 @@
+"""
+Local Hindi + Hinglish sales model (trained 2026-12-19).
+
+Base: Qwen/Qwen2.5-0.5B-Instruct + LoRA adapter trained on 1,800
+Hindi (Devanagari) + Hinglish (Roman Hindi) sales examples.
+Customer jis language me bole, agent usi language me jawab deta hai.
+
+Setup:
+  pip install -r requirements-local.txt
+  Adapter files model/hindi-hinglish-lora/ me rakho
+  (adapter_model.safetensors + adapter_config.json).
+  .env me LLM_PROVIDER=local set karo.
+
+Note: ye chhota model hai — tool-calling (booking wagera) isme nahi hai.
+Tools chahiye to LLM_PROVIDER=groq rakho.
+"""
+import os
+import re
+import threading
+
+BASE_MODEL = os.getenv("LOCAL_BASE_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+ADAPTER_PATH = os.getenv(
+    "LOCAL_ADAPTER_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                 "model", "hindi-hinglish-lora"),
+)
+
+SYSTEM_PROMPT = (
+    "Tum female sales representative ho. Customer ki language "
+    "me 1-2 chhote sentences me jawab do."
+)
+
+_model = None
+_tokenizer = None
+_lock = threading.Lock()
+
+
+def available() -> bool:
+    return os.path.exists(os.path.join(ADAPTER_PATH, "adapter_model.safetensors"))
+
+
+def _load():
+    global _model, _tokenizer
+    if _model is not None:
+        return _model, _tokenizer
+    with _lock:
+        if _model is None:
+            import torch
+            from peft import PeftModel
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+
+            torch.set_num_threads(os.cpu_count() or 4)
+            tok = AutoTokenizer.from_pretrained(BASE_MODEL)
+            base = AutoModelForCausalLM.from_pretrained(
+                BASE_MODEL, dtype=torch.bfloat16)
+            model = PeftModel.from_pretrained(base, ADAPTER_PATH)
+            model.eval()
+            _tokenizer, _model = tok, model
+    return _model, _tokenizer
+
+
+def _clean(text: str) -> str:
+    text = re.sub(r"[*#_~�]", "", text).strip()
+    # Adhoora last sentence kaat do (generation limit par ruk gaya ho to)
+    parts = re.split(r"(?<=[.!?।])\s+", text)
+    parts = [p.strip() for p in parts if p.strip()]
+    complete = [p for p in parts if p[-1] in ".!?।"]
+    if complete:
+        text = " ".join(complete[:2])
+    return text.strip()
+
+
+def local_reply(history: list, user_text: str) -> str:
+    """History (role/content dicts) + customer text -> agent reply."""
+    import torch
+
+    model, tok = _load()
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for turn in (history or [])[-6:]:
+        if turn.get("role") in ("user", "assistant") and turn.get("content"):
+            messages.append({"role": turn["role"],
+                             "content": str(turn["content"])})
+    messages.append({"role": "user", "content": user_text})
+
+    enc = tok.apply_chat_template(messages, tokenize=True,
+                                  add_generation_prompt=True,
+                                  return_tensors="pt")
+    ids = enc["input_ids"] if hasattr(enc, "keys") else enc
+    with torch.no_grad():
+        out = model.generate(input_ids=ids, max_new_tokens=90,
+                             temperature=0.6, do_sample=True,
+                             pad_token_id=tok.eos_token_id)
+    reply = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
+    return _clean(reply) or "Ji, samajh gayi. Aap aage bataiye."
