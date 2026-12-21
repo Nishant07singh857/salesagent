@@ -59,8 +59,26 @@ def _load():
     return _model, _tokenizer
 
 
+# Apni (male) awaz use ho to female grammar ko male me badlo
+_MALE_FIXES = [
+    ("sakti hu", "sakta hu"), ("sakti hoon", "sakta hoon"),
+    ("chahti hu", "chahta hu"), ("rahi hu", "raha hu"),
+    ("rahi hoon", "raha hoon"), ("deti hu", "deta hu"),
+    ("leti hu", "leta hu"), ("karungi", "karunga"),
+    ("dungi", "dunga"), ("lungi", "lunga"),
+    ("bhejti hu", "bhejta hu"), ("samjhati hu", "samjhata hu"),
+    ("सकती हूँ", "सकता हूँ"), ("चाहती हूँ", "चाहता हूँ"),
+    ("रही हूँ", "रहा हूँ"), ("देती हूँ", "देता हूँ"),
+    ("करूँगी", "करूँगा"), ("दूँगी", "दूँगा"), ("लूँगी", "लूँगा"),
+    ("भेजती हूँ", "भेजता हूँ"), ("समझाती हूँ", "समझाता हूँ"),
+]
+
+
 def _clean(text: str) -> str:
     text = re.sub(r"[*#_~�]", "", text).strip()
+    if os.getenv("VOICE_GENDER", "female").lower() == "male":
+        for female, male in _MALE_FIXES:
+            text = text.replace(female, male)
     # Adhoora last sentence kaat do (generation limit par ruk gaya ho to)
     parts = re.split(r"(?<=[.!?।])\s+", text)
     parts = [p.strip() for p in parts if p.strip()]

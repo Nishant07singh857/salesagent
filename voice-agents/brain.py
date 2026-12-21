@@ -33,6 +33,7 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 PIPER_MODEL = os.getenv("PIPER_MODEL_PATH", "voices/hi_IN.onnx")
 PIPER_CONFIG = os.getenv("PIPER_CONFIG_PATH", "voices/hi_IN.onnx.json")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "local")  # local | groq
+VOICE_GAIN = float(os.getenv("VOICE_GAIN", "1.6"))  # awaz thodi loud
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -244,6 +245,14 @@ def synthesize(text: str) -> bytes:
         rate = w.getframerate()
     if rate != 8000:
         pcm, _ = audioop.ratecv(pcm, 2, 1, rate, 8000, None)
+    # Loud + clean: gain badhao, soft-clip se phatne wali awaz roko
+    if VOICE_GAIN != 1.0:
+        import array, math
+        samples = array.array("h")
+        samples.frombytes(pcm)
+        out = array.array("h", (
+            int(32000 * math.tanh((x * VOICE_GAIN) / 32000)) for x in samples))
+        pcm = out.tobytes()
     return audioop.lin2ulaw(pcm, 2)
 
 
