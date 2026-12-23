@@ -16,6 +16,7 @@ import audioop
 import base64
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -25,6 +26,8 @@ import httpx
 from dotenv import load_dotenv
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 # Auto-detect default: Hindi / Hinglish / English teeno transcribe hon.
@@ -77,7 +80,7 @@ def _get_groq_client():
             from groq import Groq
             _groq_client = Groq(api_key=GROQ_API_KEY)
         except Exception as e:
-            print(f"[Brain] Could not initialize Groq SDK: {e}")
+            log.warning("Groq SDK init fail (%s)", type(e).__name__)
     return _groq_client
 
 
@@ -89,7 +92,7 @@ def _whisper():
             from faster_whisper import WhisperModel
             _model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
         except Exception as e:
-            print(f"[Brain] Local faster-whisper unavailable ({e}), using cloud STT.")
+            log.warning("Local faster-whisper unavailable (%s), cloud STT use hoga", type(e).__name__)
     return _model
 
 
@@ -135,7 +138,7 @@ def transcribe(pcm_8k: bytes) -> str:
             res = groq.audio.transcriptions.create(**stt_kwargs)
             raw_text = (res.text or "").strip()
         except Exception as err:
-            print(f"[Brain STT] Groq cloud transcription notice: {err}")
+            log.warning("Groq cloud transcription fail (%s)", type(err).__name__)
 
     # 4. Fallback to local faster-whisper if Groq cloud was unavailable
     if not raw_text:
@@ -157,7 +160,7 @@ def transcribe(pcm_8k: bytes) -> str:
                     filtered.append(s.text)
                 raw_text = "".join(filtered).strip()
             except Exception as e:
-                print(f"[Brain STT] Local whisper transcription error: {e}")
+                log.warning("Local whisper transcription fail (%s)", type(e).__name__)
 
     # 5. Hallucination & Low-Quality Filter
     cleaned = raw_text.strip().strip(".?! ")
@@ -183,9 +186,9 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
             if local_model.available():
                 return await asyncio.to_thread(
                     local_model.local_reply, history, user_text)
-            print("[Brain LLM] Local adapter nahi mila, Groq par ja raha hu.")
+            log.info("Local adapter nahi mila, Groq par ja raha hu")
         except Exception as ex:
-            print(f"[Brain LLM] Local model error ({ex}), Groq fallback.")
+            log.warning("Local model error (%s), Groq fallback", type(ex).__name__)
 
     from tools_impl import dispatch
 
@@ -217,14 +220,14 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
                     resp.raise_for_status()
                     break
                 except httpx.HTTPStatusError as ex:
-                    print(f"[Brain LLM] Model {model_name} attempt: {ex}")
+                    log.warning("Groq model %s fail (%s)", model_name, type(ex).__name__)
                     code = ex.response.status_code
                     if 400 <= code < 500 and code != 429:
                         # Auth/bad-request galti dusre model se bhi nahi
                         # sudhregi — retry band, call par khamoshi mat badhao.
                         return "Haanji, ek second rukiye..."
                 except Exception as ex:
-                    print(f"[Brain LLM] Model {model_name} attempt: {ex}")
+                    log.warning("Groq model %s fail (%s)", model_name, type(ex).__name__)
 
             if not resp or resp.status_code != 200:
                 return "Haanji, ek second rukiye..."
@@ -232,7 +235,7 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
             try:
                 msg = resp.json()["choices"][0]["message"]
             except Exception as ex:
-                print(f"[Brain LLM] Malformed Groq response: {ex}")
+                log.warning("Malformed Groq response (%s)", type(ex).__name__)
                 return "Haanji, ek second rukiye..."
             messages.append(msg)
 
@@ -249,7 +252,7 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
                     args = json.loads(tc["function"]["arguments"] or "{}")
                     result = dispatch(tc["function"]["name"], args)
                 except Exception as ex:
-                    print(f"[Brain LLM] Tool error: {ex}")
+                    log.warning("Tool error (%s)", type(ex).__name__)
                     result = "Tool chal nahi paya, customer se maafi maang kar aage badho."
                 messages.append(
                     {"role": "tool", "tool_call_id": tc.get("id", ""),
@@ -271,7 +274,7 @@ def synthesize(text: str) -> bytes:
             if own_voice.available():
                 return _wav_to_mulaw(own_voice.synthesize_wav(text))
         except Exception as e:
-            print(f"[own-voice fallback to piper] {e}")
+            log.warning("Own-voice fail (%s), Piper fallback", type(e).__name__)
     return _synthesize_piper(text)
 
 
@@ -316,7 +319,8 @@ def _synthesize_piper(text: str) -> bytes:
     except subprocess.TimeoutExpired:
         raise RuntimeError("Piper timeout (30s) — awaz nahi bani.")
     if proc.returncode != 0:
-        raise RuntimeError(f"Piper error: {proc.stderr.decode()[:200]}")
+        log.warning("Piper fail, returncode=%s", proc.returncode)
+        raise RuntimeError("Piper awaz nahi bana paya.")
     with wave.open(io.BytesIO(proc.stdout), "rb") as w:
         pcm = w.readframes(w.getnframes())
         rate = w.getframerate()
@@ -343,6 +347,8 @@ class CallBrain:
     SILENCE_END_MS = 650   # itni khamoshi = caller ne baat khatam ki
     SPEECH_RMS = 480       # background noise floor filter
     BARGE_RMS = 1400       # bolte waqt isse zyada = caller ne beech me toka
+    BARGE_FRAMES = 3       # lagatar itne loud frame = asal barge-in
+    MAX_BUFFER_BYTES = 8000 * 2 * 30  # 30 second 8kHz 16-bit PCM cap
 
     def __init__(self, agent: dict):
         self.agent = agent
@@ -351,36 +357,55 @@ class CallBrain:
         self._silence_ms = 0
         self._speaking = False
         self._interrupt = asyncio.Event()
+        self._barge_frames = 0
 
     # ---- speaking state (barge-in ke liye) ----
     def begin_speaking(self):
         self._speaking = True
+        self._barge_frames = 0
         self._interrupt.clear()
 
     def end_speaking(self):
         self._speaking = False
+        self._barge_frames = 0
         self._interrupt.clear()
 
     def interrupted(self) -> bool:
         return self._interrupt.is_set()
 
     # ---- incoming audio ----
+    def _append_capped(self, pcm: bytes):
+        """Buffer 30 second se bada nahi hoga. Cap par turn force-ready,
+        taaki caller bolta rahe to memory bharti na rahe."""
+        room = self.MAX_BUFFER_BYTES - len(self._buf)
+        if room > 0:
+            self._buf.extend(pcm[:room])
+        if len(self._buf) >= self.MAX_BUFFER_BYTES:
+            self._silence_ms = max(self._silence_ms, self.SILENCE_END_MS)
+
     def feed_audio(self, mulaw_frame: bytes):
         """Twilio ka har 20ms audio frame yahan aata hai."""
         pcm = audioop.ulaw2lin(mulaw_frame, 2)
         rms = audioop.rms(pcm, 2)
+        frame_ms = max(1, len(pcm) // 16)  # 8kHz 16-bit = 16 bytes/ms
 
         if self._speaking:
-            if rms > self.BARGE_RMS:  # caller ne beech me bola -> ruko
-                self._interrupt.set()
+            if rms > self.BARGE_RMS:
+                # Ek frame ka shor/echo barge-in nahi — 3 lagatar chahiye.
+                self._barge_frames += 1
+                if self._barge_frames >= self.BARGE_FRAMES:
+                    self._interrupt.set()
+            else:
+                self._barge_frames = 0
             return
 
         if rms > self.SPEECH_RMS:
-            self._buf.extend(pcm)
-            self._silence_ms = 0
+            self._append_capped(pcm)
+            if len(self._buf) < self.MAX_BUFFER_BYTES:
+                self._silence_ms = 0
         elif self._buf:
-            self._silence_ms += 20
-            self._buf.extend(pcm)  # chhota pause bhi buffer me
+            self._silence_ms += frame_ms
+            self._append_capped(pcm)  # chhota pause bhi buffer me
 
     def turn_ready(self) -> bool:
         return bool(self._buf) and self._silence_ms >= self.SILENCE_END_MS

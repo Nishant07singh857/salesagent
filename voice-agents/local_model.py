@@ -8,12 +8,13 @@ Customer jis language me bole, agent usi language me jawab deta hai.
 Setup:
   pip install -r requirements-local.txt
   Adapter files model/hindi-hinglish-lora/ me rakho
-  (adapter_model.safetensors + adapter_config.json).
+  (adapter_model.safetensors + adapter_config.json + tokenizer.json).
   .env me LLM_PROVIDER=local set karo.
 
 Note: ye chhota model hai — tool-calling (booking wagera) isme nahi hai.
 Tools chahiye to LLM_PROVIDER=groq rakho.
 """
+import logging
 import os
 import re
 import threading
@@ -24,6 +25,8 @@ ADAPTER_PATH = os.getenv(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "model", "hindi-hinglish-lora"),
 )
+
+log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "Tum sales representative Nishant ho. Customer ki language "
@@ -36,8 +39,41 @@ _lock = threading.Lock()
 _gen_lock = threading.Lock()  # parallel calls ek model par na takrayein
 
 
+_avail_cache = {"sig": None, "ok": False}
+_load_failed_sig = None
+
+
+def _adapter_signature():
+    """Teeno zaroori file ki haalat — badle to cache khud refresh."""
+    sig = []
+    for name in ("adapter_model.safetensors", "adapter_config.json",
+                 "tokenizer.json", "tokenizer_config.json"):
+        path = os.path.join(ADAPTER_PATH, name)
+        try:
+            st = os.stat(path)
+            sig.append((name, st.st_size, int(st.st_mtime)))
+        except OSError:
+            sig.append((name, 0, 0))
+    return tuple(sig)
+
+
 def available() -> bool:
-    return os.path.exists(os.path.join(ADAPTER_PATH, "adapter_model.safetensors"))
+    """Adapter tabhi ready jab safetensors + config + tokenizer teeno hon.
+    Ek baar fail hua load yaad rakha jata hai — har turn par dobara
+    koshish ka kharcha nahi, jab tak files na badlein."""
+    sig = _adapter_signature()
+    if _avail_cache["sig"] == sig:
+        return _avail_cache["ok"] and sig != _load_failed_sig
+    sizes = {name: size for name, size, _ in sig}
+    ok = (sizes["adapter_model.safetensors"] > 0
+          and sizes["adapter_config.json"] > 0
+          and (sizes["tokenizer.json"] > 0
+               or sizes["tokenizer_config.json"] > 0))
+    if not ok:
+        missing = [n for n, size, _ in sig if size == 0]
+        log.warning("Local adapter adhura hai, missing: %s", ", ".join(missing))
+    _avail_cache.update(sig=sig, ok=ok)
+    return ok and sig != _load_failed_sig
 
 
 def _load():
@@ -46,16 +82,25 @@ def _load():
         return _model, _tokenizer
     with _lock:
         if _model is None:
-            import torch
-            from peft import PeftModel
-            from transformers import AutoModelForCausalLM, AutoTokenizer
+            global _load_failed_sig
+            sig = _adapter_signature()
+            if sig == _load_failed_sig:
+                raise RuntimeError("Local model pehle fail ho chuka hai; "
+                                   "adapter files theek karke restart karo.")
+            try:
+                import torch
+                from peft import PeftModel
+                from transformers import AutoModelForCausalLM, AutoTokenizer
 
-            torch.set_num_threads(os.cpu_count() or 4)
-            tok = AutoTokenizer.from_pretrained(BASE_MODEL)
-            base = AutoModelForCausalLM.from_pretrained(
-                BASE_MODEL, dtype=torch.bfloat16)
-            model = PeftModel.from_pretrained(base, ADAPTER_PATH)
-            model.eval()
+                torch.set_num_threads(os.cpu_count() or 4)
+                tok = AutoTokenizer.from_pretrained(BASE_MODEL)
+                base = AutoModelForCausalLM.from_pretrained(
+                    BASE_MODEL, dtype=torch.bfloat16)
+                model = PeftModel.from_pretrained(base, ADAPTER_PATH)
+                model.eval()
+            except Exception:
+                _load_failed_sig = sig  # har turn par retry ka kharcha band
+                raise
             _tokenizer, _model = tok, model
     return _model, _tokenizer
 

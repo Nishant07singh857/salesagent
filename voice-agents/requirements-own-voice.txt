@@ -1,3 +1,5 @@
-coqui-tts
-torchaudio
-soundfile
+# Apni awaz clone (XTTS) ke liye. Tested: coqui-tts 0.29, torchaudio 2.11,
+# soundfile 0.14. NOTE: torch aur torchaudio ka version aapas me match rakho.
+coqui-tts>=0.29,<0.31
+torchaudio>=2.2,<3.0
+soundfile>=0.12,<1.0

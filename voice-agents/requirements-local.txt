@@ -1,5 +1,6 @@
 # Local Hindi+Hinglish model ke liye (LLM_PROVIDER=local)
-torch>=2.2
-transformers>=4.44
-peft>=0.12
-accelerate>=0.30
+# Tested: torch 2.16, transformers 5.27, peft 0.22, accelerate 1.16
+torch>=2.2,<3.0
+transformers>=4.44,<6.0
+peft>=0.12,<1.0
+accelerate>=0.30,<2.0
