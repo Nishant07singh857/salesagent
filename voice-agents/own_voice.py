@@ -115,8 +115,15 @@ def synthesize_wav(text: str) -> bytes:
     if not available():
         raise FileNotFoundError(f"reference recording nahi mili: {REFERENCE}")
     tts = _load()
-    spoken = normalize_for_speech(text)
-    wav = tts.tts(text=spoken, speaker_wav=REFERENCE, language="hi")
+    # Language detect: Devanagari ya Hinglish -> Hindi awaz;
+    # pure English -> English awaz (wahi tumhari voice clone)
+    words = re.findall(r"[A-Za-z]+", text.lower())
+    hinglish_hits = sum(1 for w in words if w in _WORD_MAP)
+    if re.search(r"[\u0900-\u097F]", text) or (words and hinglish_hits / len(words) > 0.3):
+        spoken, lang = normalize_for_speech(text), "hi"
+    else:
+        spoken, lang = text.strip(), "en"
+    wav = tts.tts(text=spoken, speaker_wav=REFERENCE, language=lang)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
