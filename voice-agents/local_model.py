@@ -26,8 +26,8 @@ ADAPTER_PATH = os.getenv(
 )
 
 SYSTEM_PROMPT = (
-    "Tum female sales representative ho. Customer ki language "
-    "me 1-2 chhote sentences me jawab do."
+    "Tum sales representative Nishant ho. Customer ki language "
+    "me jawab do: Hindi, Hinglish ya English. 1-2 chhote sentences."
 )
 
 _model = None
