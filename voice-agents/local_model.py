@@ -33,6 +33,7 @@ SYSTEM_PROMPT = (
 _model = None
 _tokenizer = None
 _lock = threading.Lock()
+_gen_lock = threading.Lock()  # parallel calls ek model par na takrayein
 
 
 def available() -> bool:
@@ -76,7 +77,7 @@ _MALE_FIXES = [
 
 def _clean(text: str) -> str:
     text = re.sub(r"[*#_~�]", "", text).strip()
-    if os.getenv("VOICE_GENDER", "female").lower() == "male":
+    if os.getenv("VOICE_GENDER", "male").lower() == "male":
         for female, male in _MALE_FIXES:
             text = text.replace(female, male)
     # Adhoora last sentence kaat do (generation limit par ruk gaya ho to)
@@ -104,9 +105,10 @@ def local_reply(history: list, user_text: str) -> str:
                                   add_generation_prompt=True,
                                   return_tensors="pt")
     ids = enc["input_ids"] if hasattr(enc, "keys") else enc
-    with torch.no_grad():
+    with _gen_lock, torch.no_grad():
         out = model.generate(input_ids=ids, max_new_tokens=90,
                              temperature=0.6, do_sample=True,
+                             repetition_penalty=1.1,
                              pad_token_id=tok.eos_token_id)
     reply = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
-    return _clean(reply) or "Ji, samajh gayi. Aap aage bataiye."
+    return _clean(reply) or "Ji, samajh gaya. Aap aage bataiye."

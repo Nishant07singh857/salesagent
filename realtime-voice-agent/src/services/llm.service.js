@@ -33,12 +33,12 @@ export async function* getLLMStream(messages, abortSignal = null) {
         return;
     }
 
-    const candidateModels = [
-        config.GROQ_MODEL || 'qwen/qwen3.8-27b',
-        'qwen/qwen3.8-27b',
+    const candidateModels = [...new Set([
+        config.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        'llama-3.3-70b-versatile',
         'openai/gpt-oss-120b',
         'openai/gpt-oss-20b'
-    ];
+    ])];
 
     let completion = null;
     let selectedModel = candidateModels[0];
@@ -62,7 +62,10 @@ export async function* getLLMStream(messages, abortSignal = null) {
             break;
         } catch (err) {
             if (abortSignal?.aborted) return;
-            console.warn(`[LLM Service] Model ${model} failed, trying next candidate:`, err.message);
+            const status = err.status ?? err.statusCode ?? err.response?.status;
+            console.warn(`[LLM Service] Model ${model} failed (status ${status ?? 'unknown'}):`, err.message);
+            // 4xx = request/key/model ki galti, dusre model par retry bekaar hai
+            if (status >= 400 && status < 500) break;
         }
     }
 

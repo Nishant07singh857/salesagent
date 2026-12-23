@@ -43,7 +43,9 @@ function connectWebSocket() {
         } else {
             try {
                 const data = JSON.parse(event.data);
-                if (data.type === 'agent_response_end') {
+                if (data.type === 'error') {
+                    statusDiv.innerText = data.message || 'Kuch gadbad ho gayi, dobara boliye.';
+                } else if (data.type === 'agent_response_end') {
                     if (isCallActive) {
                         statusDiv.innerText = "Agent finished. Listening to you...";
                     }
@@ -139,8 +141,8 @@ async function startAudioSession() {
     recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
-    // 'en-IN' handles Indian English, Hinglish, and English accents with high fidelity
-    recognition.lang = 'en-IN';
+    // 'hi-IN' default: Hindi/Hinglish sahi pehchanta hai (customer zyada tar Hindi bolta hai)
+    recognition.lang = 'hi-IN';
     recognition.maxAlternatives = 1;
 
     let finalTranscript = '';
@@ -273,7 +275,11 @@ function appendLog(sender, text) {
     if (!text) return;
     chatLog.style.display = 'block';
     const div = document.createElement('div');
-    div.innerHTML = `<span class="${sender === 'You' ? 'user-txt' : 'agent-txt'}">${sender}:</span> ${text}`;
+    const label = document.createElement('span');
+    label.className = sender === 'You' ? 'user-txt' : 'agent-txt';
+    label.textContent = sender + ':';
+    div.appendChild(label);
+    div.appendChild(document.createTextNode(' ' + text));
     div.style.marginBottom = "8px";
     chatLog.appendChild(div);
     chatLog.scrollTop = chatLog.scrollHeight;

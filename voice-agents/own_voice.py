@@ -11,6 +11,7 @@ Reference recording: OWN_VOICE_REFERENCE env ya voices/nishant_reference.wav
 import io
 import os
 import re
+import threading
 import wave
 
 REFERENCE = os.getenv(
@@ -94,16 +95,118 @@ def normalize_for_speech(text: str) -> str:
     return text
 
 
+# Sirf Hinglish pehchanne wale shabd — English me bhi aane wale shabd
+# (main, to, me, par, time, plan, service...) jaan-boojh kar bahar hain,
+# taaki English line galti se Hindi mode me na chali jaye.
+_HINGLISH_ONLY = {
+    "ji", "bhai", "sahab", "namaste", "aap", "aapka", "aapki", "samajh",
+    "sakta", "hu", "hoon", "pehle", "fayda", "lijiye", "keemat", "baad",
+    "chhoti", "kisht", "shuru", "karte", "hain", "kaisa", "rahega",
+    "bhej", "dunga", "jankari", "chinta", "bilkul", "sahi", "bina",
+    "bharose", "aage", "badhna", "nahi", "chahiye", "aaj", "shaam",
+    "subah", "kis", "baat", "karna", "rahegi", "bohot", "mehenga",
+    "milega", "kya", "ye", "hai", "aur", "dhanyavaad", "shukriya",
+    "sirf", "jayega", "saath", "bhi", "agar", "jab", "tab", "mein",
+    "ke", "se", "ho", "dekh",
+}
+
 _tts = None
+_load_lock = threading.Lock()
+_synth_lock = threading.Lock()  # XTTS ek samay par ek hi call synthesize kare
+
+
+def _load_wav_no_torchcodec(uri, frame_offset=0, num_frames=-1,
+                            normalize=True, channels_first=True, **_kw):
+    """torchaudio.load ka badal — torchcodec/CUDA libs ke bina wav padho.
+
+    CPU machine par torchaudio.load torchcodec se libnvrtc.so.13 maangta
+    hai jo hota nahi, aur XTTS reference load par hi fail ho jata hai.
+    Pehle soundfile, na mile to stdlib wave (16-bit PCM). Return wahi
+    jo torchaudio deta hai: (float tensor (channels, samples), sample_rate).
+    """
+    import torch
+
+    path = os.fspath(uri)
+    try:
+        import soundfile as sf
+        data, sr = sf.read(path, dtype="float32", always_2d=True,
+                           start=frame_offset,
+                           frames=num_frames if num_frames > 0 else -1)
+        tensor = torch.from_numpy(data.T.copy())  # (channels, samples)
+    except ImportError:
+        import array
+        with wave.open(path, "rb") as w:
+            sr, channels = w.getframerate(), w.getnchannels()
+            width, total = w.getsampwidth(), w.getnframes()
+            if frame_offset:
+                w.setpos(min(frame_offset, total))
+            want = total - frame_offset if num_frames < 0 else num_frames
+            raw = w.readframes(max(0, want))
+        if width == 2:
+            samples = array.array("h"); samples.frombytes(raw)
+            scale = 32768.0
+        elif width == 1:
+            samples = array.array("b", bytes(b - 128 for b in raw))
+            scale = 128.0
+        elif width == 4:
+            samples = array.array("i"); samples.frombytes(raw)
+            scale = 2147483648.0
+        else:
+            raise ValueError(f"unsupported wav sample width: {width}")
+        tensor = torch.tensor(samples, dtype=torch.float32) / scale
+        tensor = tensor.view(-1, channels).T.contiguous()
+    if not channels_first:
+        tensor = tensor.T
+    return tensor, sr
+
+
+def _patch_torchaudio_load():
+    """XTTS load hone se pehle torchaudio.load ko upar wale loader se badlo."""
+    try:
+        import torchaudio
+        if getattr(torchaudio.load, "_no_torchcodec", False):
+            return
+        _load_wav_no_torchcodec._no_torchcodec = True
+        torchaudio.load = _load_wav_no_torchcodec
+    except Exception as e:  # torchaudio hi na ho to XTTS khud error dega
+        print(f"[own-voice] torchaudio patch nahi laga: {e}")
 
 
 def _load():
     global _tts
-    if _tts is None:
-        os.environ.setdefault("COQUI_TOS_AGREED", "1")
-        from TTS.api import TTS
-        _tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
+    if _tts is not None:
+        return _tts
+    with _load_lock:  # do call ek saath aaye to model ek hi baar load ho
+        if _tts is None:
+            os.environ.setdefault("COQUI_TOS_AGREED", "1")
+            _patch_torchaudio_load()  # reference wav bina torchcodec load ho
+            from TTS.api import TTS
+            _tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
     return _tts
+
+
+def _split_chunks(spoken: str, max_len: int = 220) -> list:
+    """Lamba text sentence-tukdon me todo (XTTS lambi line par crash hota hai)."""
+    sentences = [x.strip() for x in
+                 re.split(r"(?<=[.!?।])\s+", spoken) if x.strip()]
+    chunks, current = [], ""
+    for sent in sentences or [spoken]:
+        while len(sent) > max_len:  # ek hi sentence bahut lamba ho to
+            cut = sent.rfind(",", 0, max_len)
+            if cut < max_len // 2:
+                cut = sent.rfind(" ", 0, max_len)
+            if cut <= 0:
+                cut = max_len
+            chunks.append(sent[:cut].strip())
+            sent = sent[cut:].strip(" ,")
+        if current and len(current) + 1 + len(sent) > max_len:
+            chunks.append(current)
+            current = sent
+        else:
+            current = f"{current} {sent}".strip()
+    if current:
+        chunks.append(current)
+    return [c for c in chunks if c]
 
 
 def available() -> bool:
@@ -112,18 +215,29 @@ def available() -> bool:
 
 def synthesize_wav(text: str) -> bytes:
     """Apni awaz me bolo -> WAV bytes (24 kHz)."""
+    if not text or not text.strip():
+        raise ValueError("khaali text — bolne ke liye kuch nahi hai")
     if not available():
         raise FileNotFoundError(f"reference recording nahi mili: {REFERENCE}")
     tts = _load()
     # Language detect: Devanagari ya Hinglish -> Hindi awaz;
-    # pure English -> English awaz (wahi tumhari voice clone)
+    # pure English -> English awaz (wahi tumhari voice clone).
+    # Detect sirf Hinglish-only shabdon se, taaki English Hindi na bane.
     words = re.findall(r"[A-Za-z]+", text.lower())
-    hinglish_hits = sum(1 for w in words if w in _WORD_MAP)
-    if re.search(r"[\u0900-\u097F]", text) or (words and hinglish_hits / len(words) > 0.3):
+    hinglish_hits = sum(1 for w in words if w in _HINGLISH_ONLY)
+    is_hinglish = bool(words) and (hinglish_hits >= 3
+                                   or hinglish_hits / len(words) > 0.3)
+    if re.search(r"[\u0900-\u097F]", text) or is_hinglish:
         spoken, lang = normalize_for_speech(text), "hi"
     else:
         spoken, lang = text.strip(), "en"
-    wav = tts.tts(text=spoken, speaker_wav=REFERENCE, language=lang)
+    # Tukdon me synthesize karo, beech me chhoti khamoshi jodo
+    wav = []
+    with _synth_lock:
+        for chunk in _split_chunks(spoken):
+            wav.extend(tts.tts(text=chunk, speaker_wav=REFERENCE,
+                               language=lang))
+            wav.extend([0.0] * int(24000 * 0.15))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)

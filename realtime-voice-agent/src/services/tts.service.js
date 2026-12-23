@@ -1,5 +1,4 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
-import { config } from '../config/env.js';
 
 /**
  * Clean text for natural speech output:
@@ -20,16 +19,39 @@ export function cleanTextForSpeech(raw) {
         .trim();
 }
 
+// Sirf ye voices allowed hain (client kuch bhi bhej de, bahar ki voice nahi chalegi)
+export const ALLOWED_VOICES = new Set([
+    'hi-IN-SwaraNeural',
+    'hi-IN-MadhurNeural',
+    'en-IN-NeerjaNeural',
+    'en-IN-PrabhatNeural',
+]);
+
+// Roman Hinglish pehchanne wale shabd (English me aam taur par nahi aate)
+const HINGLISH_WORDS = new Set([
+    'hai', 'hain', 'aap', 'aapka', 'aapki', 'ji', 'kya', 'nahi', 'chahiye',
+    'bohot', 'bahut', 'mehenga', 'mehngi', 'raha', 'rahi', 'kijiye', 'lijiye',
+    'sakta', 'sakti', 'dunga', 'dungi', 'karunga', 'karungi', 'namaste',
+    'bhai', 'sahab', 'kaise', 'kaisa', 'kyunki', 'lekin', 'abhi', 'shaam',
+    'subah', 'baat', 'kaam', 'paisa', 'fayda', 'keemat', 'kisht', 'bharosa',
+    'samajh', 'theek', 'bilkul', 'zaroor', 'dhanyavaad', 'shukriya',
+]);
+
 /**
- * Detect language script to select matching high-quality voice
+ * Language detect karke male voice chuno:
+ * Devanagari / Hinglish -> hi-IN-MadhurNeural, English -> en-IN-PrabhatNeural.
+ * Client ne allowlist wali voice maangi ho to wahi use karo.
  */
 function selectVoice(text, requestedVoice) {
-    if (requestedVoice) return requestedVoice;
-    // If text contains Devanagari characters, use Swara (Hindi)
+    if (requestedVoice && ALLOWED_VOICES.has(requestedVoice)) return requestedVoice;
     if (/[\u0900-\u097F]/.test(text)) {
-        return 'hi-IN-SwaraNeural';
+        return 'hi-IN-MadhurNeural';
     }
-    return config.TTS_VOICE || 'hi-IN-SwaraNeural';
+    const words = text.toLowerCase().match(/[a-z]+/g) || [];
+    if (words.some((w) => HINGLISH_WORDS.has(w))) {
+        return 'hi-IN-MadhurNeural';
+    }
+    return 'en-IN-PrabhatNeural';
 }
 
 /**

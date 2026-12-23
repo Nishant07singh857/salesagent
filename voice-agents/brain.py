@@ -27,20 +27,43 @@ from dotenv import load_dotenv
 load_dotenv()
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
-WHISPER_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "hi")
+# Auto-detect default: Hindi / Hinglish / English teeno transcribe hon.
+# .env me WHISPER_LANGUAGE=hi jaisi value do to wahi language force hogi.
+_wl = os.getenv("WHISPER_LANGUAGE", "").strip().lower()
+WHISPER_LANGUAGE = None if _wl in ("", "auto") else _wl
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-PIPER_MODEL = os.getenv("PIPER_MODEL_PATH", "voices/hi_IN.onnx")
-PIPER_CONFIG = os.getenv("PIPER_CONFIG_PATH", "voices/hi_IN.onnx.json")
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _abs_path(env_name: str, default_rel: str) -> str:
+    """Env path relative ho to voice-agents/ folder se resolve karo,
+    taaki server kisi bhi directory se start ho, voice mil jaye."""
+    path = os.getenv(env_name, default_rel)
+    return path if os.path.isabs(path) else os.path.join(_BASE_DIR, path)
+
+
+PIPER_MODEL = _abs_path("PIPER_MODEL_PATH", "voices/hi_IN.onnx")
+PIPER_CONFIG = _abs_path("PIPER_CONFIG_PATH", "voices/hi_IN.onnx.json")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "local")  # local | groq
-VOICE_GAIN = float(os.getenv("VOICE_GAIN", "1.6"))  # awaz thodi loud
+def _voice_gain() -> float:
+    """VOICE_GAIN galat value par crash nahi — default 1.6, clamp 0.5-3.0."""
+    try:
+        return min(3.0, max(0.5, float(os.getenv("VOICE_GAIN", "1.6"))))
+    except (TypeError, ValueError):
+        return 1.6
+
+
+VOICE_GAIN = _voice_gain()  # awaz thodi loud
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # Repetitive hallucination phrases emitted by Whisper on faint noise or silence
+# Sirf silence-hallucination phrase. "haan"/"achha"/"bye" asli jawab ho
+# sakte hain, isliye blacklist me NAHI hain.
 HALLUCINATION_BLACKLIST = {
     "thank you", "thank you.", "thanks for watching", "subtitles by",
-    "you", "bye", "bye.", "...", "हां", "हाँ", "अच्छा", "हाँ।", "so", "the"
+    "you", "...", "so", "the"
 }
 
 _model = None
@@ -72,7 +95,7 @@ def _whisper():
 
 def _http_client() -> httpx.AsyncClient:
     proxy_url = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
-    return httpx.AsyncClient(timeout=30, trust_env=False, proxy=proxy_url)
+    return httpx.AsyncClient(timeout=8, trust_env=False, proxy=proxy_url)
 
 
 def transcribe(pcm_8k: bytes) -> str:
@@ -105,12 +128,11 @@ def transcribe(pcm_8k: bytes) -> str:
     groq = _get_groq_client()
     if groq is not None:
         try:
-            res = groq.audio.transcriptions.create(
-                model="whisper-large-v3",
-                file=buf,
-                language=WHISPER_LANGUAGE,
-                temperature=0.0
-            )
+            stt_kwargs = {"model": "whisper-large-v3", "file": buf,
+                          "temperature": 0.0}
+            if WHISPER_LANGUAGE:
+                stt_kwargs["language"] = WHISPER_LANGUAGE
+            res = groq.audio.transcriptions.create(**stt_kwargs)
             raw_text = (res.text or "").strip()
         except Exception as err:
             print(f"[Brain STT] Groq cloud transcription notice: {err}")
@@ -171,8 +193,9 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
     messages += history
     messages.append({"role": "user", "content": user_text})
 
-    # Available models fallback list
-    candidate_models = [GROQ_MODEL, "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+    # Model fallback list (dedupe, order same). Galat/nonexistent model nahi.
+    candidate_models = list(dict.fromkeys(
+        [GROQ_MODEL, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]))
 
     async with _http_client() as client:
         for _ in range(3):  # tool -> result -> (tool) -> final jawab
@@ -193,13 +216,24 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
                     )
                     resp.raise_for_status()
                     break
+                except httpx.HTTPStatusError as ex:
+                    print(f"[Brain LLM] Model {model_name} attempt: {ex}")
+                    code = ex.response.status_code
+                    if 400 <= code < 500 and code != 429:
+                        # Auth/bad-request galti dusre model se bhi nahi
+                        # sudhregi — retry band, call par khamoshi mat badhao.
+                        return "Haanji, ek second rukiye..."
                 except Exception as ex:
                     print(f"[Brain LLM] Model {model_name} attempt: {ex}")
 
             if not resp or resp.status_code != 200:
                 return "Haanji, ek second rukiye..."
 
-            msg = resp.json()["choices"][0]["message"]
+            try:
+                msg = resp.json()["choices"][0]["message"]
+            except Exception as ex:
+                print(f"[Brain LLM] Malformed Groq response: {ex}")
+                return "Haanji, ek second rukiye..."
             messages.append(msg)
 
             tool_calls = msg.get("tool_calls") or []
@@ -211,10 +245,15 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
                 return content or "Theek hai, samajh gaya."
 
             for tc in tool_calls:
-                args = json.loads(tc["function"]["arguments"] or "{}")
-                result = dispatch(tc["function"]["name"], args)
+                try:
+                    args = json.loads(tc["function"]["arguments"] or "{}")
+                    result = dispatch(tc["function"]["name"], args)
+                except Exception as ex:
+                    print(f"[Brain LLM] Tool error: {ex}")
+                    result = "Tool chal nahi paya, customer se maafi maang kar aage badho."
                 messages.append(
-                    {"role": "tool", "tool_call_id": tc["id"], "content": result}
+                    {"role": "tool", "tool_call_id": tc.get("id", ""),
+                     "content": str(result)}
                 )
 
     return "Hmm, samajh gaya."
@@ -266,12 +305,16 @@ def _synthesize_piper(text: str) -> bytes:
         )
     # NOTE: do not pass --quiet. Current piper-tts (1.9.x) has no --quiet
     # flag and silently truncates the audio to ~0.5s when it is passed.
-    proc = subprocess.run(
-        ["piper", "--model", PIPER_MODEL, "--config", PIPER_CONFIG,
-         "--output_file", "-"],
-        input=(text.rstrip() + "\n").encode("utf-8"),
-        capture_output=True,
-    )
+    try:
+        proc = subprocess.run(
+            ["piper", "--model", PIPER_MODEL, "--config", PIPER_CONFIG,
+             "--output_file", "-"],
+            input=(text.rstrip() + "\n").encode("utf-8"),
+            capture_output=True,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Piper timeout (30s) — awaz nahi bani.")
     if proc.returncode != 0:
         raise RuntimeError(f"Piper error: {proc.stderr.decode()[:200]}")
     with wave.open(io.BytesIO(proc.stdout), "rb") as w:

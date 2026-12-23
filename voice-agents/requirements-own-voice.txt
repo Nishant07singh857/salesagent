@@ -1,2 +1,3 @@
-coqui-tts[codec]
+coqui-tts
 torchaudio
+soundfile
