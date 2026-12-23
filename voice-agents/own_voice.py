@@ -386,8 +386,11 @@ def synthesize_wav(text: str) -> bytes:
             # Clone default dheere bolta hai, isliye speed badhai hai.
             speed = float(os.getenv("VOICE_SPEED", "1.3" if lang == "hi" else "1.25"))
             wav.extend(tts.tts(text=chunk, speaker_wav=REFERENCE,
-                               language=lang, speed=speed))
-            wav.extend([0.0] * int(24000 * 0.15))
+                               language=lang, speed=speed,
+                               temperature=0.65, repetition_penalty=2.0,
+                               top_k=50, top_p=0.85))
+            # Sentence ke baad insaan jaisa pause 0.3s
+            wav.extend([0.0] * int(24000 * 0.3))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
