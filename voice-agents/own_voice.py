@@ -382,8 +382,11 @@ def synthesize_wav(text: str) -> bytes:
     wav = []
     with _synth_lock:
         for chunk in _split_chunks(spoken):
+            # Top salesperson flow: Hindi 120-140 wpm, English 145-165 wpm.
+            # Clone default dheere bolta hai, isliye speed badhai hai.
+            speed = float(os.getenv("VOICE_SPEED", "1.3" if lang == "hi" else "1.25"))
             wav.extend(tts.tts(text=chunk, speaker_wav=REFERENCE,
-                               language=lang))
+                               language=lang, speed=speed))
             wav.extend([0.0] * int(24000 * 0.15))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
