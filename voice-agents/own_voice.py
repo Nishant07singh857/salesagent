@@ -76,13 +76,160 @@ _WORD_MAP = {
     "dhanyavaad": "धन्यवाद", "shukriya": "शुक्रिया", "sirf": "सिर्फ़",
     "ho": "हो", "jayega": "जाएगा", "saath": "साथ", "tak": "तक",
     "bhi": "भी", "to": "तो", "agar": "अगर", "jab": "जब", "tab": "तब",
+    # English loanwords — sahi Devanagari, nukta/anusvara ke saath
+    # (फ़ = f, ज़ = z, ऑ = o, ऐ = a; bina nukta XTTS galat padhta hai)
+    "computer": "कंप्यूटर", "mobile": "मोबाइल", "recharge": "रिचार्ज",
+    "delivery": "डिलीवरी", "payment": "पेमेंट", "guarantee": "गारंटी",
+    "upi": "यूपीआई", "gst": "जीएसटी", "invoice": "इनवॉइस",
+    "booking": "बुकिंग", "cancel": "कैंसल", "refund": "रिफंड",
+    "support": "सपोर्ट", "team": "टीम", "trial": "ट्रायल",
+    "call": "कॉल", "message": "मैसेज", "link": "लिंक", "form": "फ़ॉर्म",
+    "submit": "सबमिट", "confirm": "कन्फर्म", "update": "अपडेट",
+    "account": "अकाउंट", "balance": "बैलेंस", "charge": "चार्ज",
+    "tax": "टैक्स", "bill": "बिल", "receipt": "रसीद",
+    "warranty": "वारंटी", "product": "प्रोडक्ट", "quality": "क्वालिटी",
+    "brand": "ब्रांड", "company": "कंपनी", "market": "मार्केट",
+    "target": "टारगेट", "profit": "प्रॉफ़िट", "loss": "लॉस",
+    "investment": "इन्वेस्टमेंट", "salary": "सैलरी", "job": "जॉब",
+    "interview": "इंटरव्यू", "training": "ट्रेनिंग", "meeting": "मीटिंग",
+    "report": "रिपोर्ट", "result": "रिज़ल्ट", "growth": "ग्रोथ",
+    "digital": "डिजिटल", "website": "वेबसाइट", "app": "ऐप",
+    "software": "सॉफ़्टवेयर", "video": "वीडियो", "photo": "फ़ोटो",
+    "camera": "कैमरा", "battery": "बैटरी", "charger": "चार्जर",
+    "network": "नेटवर्क", "signal": "सिग्नल", "data": "डेटा",
+    "internet": "इंटरनेट", "wifi": "वाई-फ़ाई",
+    # aam plural/roop bhi
+    "customers": "कस्टमर्स", "offers": "ऑफ़र्स", "products": "प्रोडक्ट्स",
+    "calls": "कॉल्स", "messages": "मैसेज", "videos": "वीडियो",
+    "photos": "फ़ोटो", "apps": "ऐप्स", "details": "डिटेल्स",
+    "detail": "डिटेल", "number": "नंबर", "numbers": "नंबर",
+    "address": "एड्रेस", "email": "ईमेल", "otp": "ओटीपी",
+    "password": "पासवर्ड", "login": "लॉगिन", "download": "डाउनलोड",
+    "upload": "अपलोड", "install": "इंस्टॉल", "setting": "सेटिंग",
+    "settings": "सेटिंग्स", "screen": "स्क्रीन", "button": "बटन",
+    "file": "फ़ाइल", "folder": "फ़ोल्डर", "copy": "कॉपी",
+    "print": "प्रिंट", "scan": "स्कैन", "share": "शेयर",
+    "order": "ऑर्डर", "orders": "ऑर्डर्स", "stock": "स्टॉक",
+    "rate": "रेट", "rates": "रेट्स", "total": "टोटल",
+    "advance": "एडवांस", "pending": "पेंडिंग", "process": "प्रोसेस",
+    "system": "सिस्टम", "machine": "मशीन", "power": "पावर",
+    "light": "लाइट", "fan": "फ़ैन", "ac": "एसी", "tv": "टीवी",
+    "laptop": "लैपटॉप", "tablet": "टैबलेट", "sim": "सिम",
+    "card": "कार्ड", "cash": "कैश", "bank": "बैंक",
+    "loan": "लोन", "interest": "इंटरेस्ट", "insurance": "इंश्योरेंस",
+    "policy": "पॉलिसी", "scheme": "स्कीम", "bonus": "बोनस",
+    "commission": "कमीशन", "dealer": "डीलर", "distributor": "डिस्ट्रीब्यूटर",
+    "wholesale": "होलसेल", "retail": "रिटेल", "shop": "शॉप",
+    "showroom": "शोरूम", "godown": "गोदाम", "transport": "ट्रांसपोर्ट",
+    "courier": "कूरियर", "parcel": "पार्सल", "packing": "पैकिंग",
+    "size": "साइज़", "colour": "कलर", "color": "कलर",
+    "design": "डिज़ाइन", "model": "मॉडल", "version": "वर्ज़न",
+    "feature": "फ़ीचर", "features": "फ़ीचर्स", "option": "ऑप्शन",
+    "options": "ऑप्शन्स", "choice": "चॉइस", "best": "बेस्ट",
+    "top": "टॉप", "premium": "प्रीमियम", "standard": "स्टैंडर्ड",
+    "basic": "बेसिक", "advanced": "एडवांस्ड", "special": "स्पेशल",
+    "regular": "रेगुलर", "monthly": "मंथली", "yearly": "ईयरली",
+    "daily": "डेली", "weekly": "वीकली", "per": "पर",
+    "sir": "सर", "madam": "मैडम", "hello": "हेलो",
+    "sorry": "सॉरी", "please": "प्लीज़", "thanks": "थैंक्स",
+    "welcome": "वेलकम", "ok": "ओके", "okay": "ओके",
+    "yes": "येस", "no": "नो", "rating": "रेटिंग", "check": "चेक",
+    "weak": "वीक", "strong": "स्ट्रॉन्ग", "fast": "फ़ास्ट",
+    "slow": "स्लो", "dono": "दोनों", "chalega": "चलेगा",
+    "pasand": "पसंद", "aaye": "आए", "mera": "मेरा", "meri": "मेरी",
+    "ko": "को", "ka": "का", "ki": "की", "ne": "ने", "se": "से",
+    "bhi": "भी", "hi": "ही", "mat": "मत", "kuch": "कुछ",
+    "sab": "सब", "har": "हर", "kab": "कब", "kyun": "क्यों",
+    "kaise": "कैसे", "kahan": "कहाँ", "kaun": "कौन",
+    "kitna": "कितना", "kitne": "कितने", "kitni": "कितनी",
+    "abhi": "अभी", "phir": "फिर", "lekin": "लेकिन", "magar": "मगर",
+    "isliye": "इसलिए", "kyunki": "क्योंकि", "warna": "वरना",
+    "chalo": "चलो", "dekho": "देखो", "suno": "सुनो",
+    "batao": "बताओ", "bataiye": "बताइए", "kijiye": "कीजिए",
+    "dijiye": "दीजिए", "lijiyega": "लीजिएगा", "kijiyega": "कीजिएगा",
+    "hoga": "होगा", "hogi": "होगी", "honge": "होंगे",
+    "tha": "था", "thi": "थी", "the": "थे", "raha": "रहा",
+    "rahi": "रही", "rahe": "रहे", "gaya": "गया", "gayi": "गयी",
+    "aaya": "आया", "aayi": "आयी", "kiya": "किया",
+    "diya": "दिया", "liya": "लिया", "bola": "बोला",
+    "kaam": "काम", "baat": "बात", "din": "दिन", "raat": "रात",
+    "mahina": "महीना", "mahine": "महीने", "saal": "साल",
+    "hafta": "हफ़्ता", "ghanta": "घंटा", "ghante": "घंटे",
+    "minute": "मिनट", "second": "सेकंड", "paisa": "पैसा",
+    "paise": "पैसे", "rupaye": "रुपये", "rupees": "रुपये",
+    "ghar": "घर", "dukaan": "दुकान", "bazaar": "बाज़ार",
+    "sheher": "शहर", "gaon": "गाँव", "log": "लोग",
+    "aadmi": "आदमी", "aurat": "औरत", "bachcha": "बच्चा",
+    "parivaar": "परिवार", "dost": "दोस्त", "partner": "पार्टनर",
+    "malik": "मालिक", "graahak": "ग्राहक", "grahak": "ग्राहक",
+    "naya": "नया", "nayi": "नयी", "purana": "पुराना",
+    "achha": "अच्छा", "achhi": "अच्छी", "bura": "बुरा",
+    "bada": "बड़ा", "badi": "बड़ी", "chhota": "छोटा",
+    "zyada": "ज़्यादा", "kam": "कम", "bahut": "बहुत",
+    "thoda": "थोड़ा", "thodi": "थोड़ी", "poora": "पूरा",
+    "saara": "सारा", "asli": "असली", "nakli": "नकली",
+    "sasta": "सस्ता", "sasti": "सस्ती", "mehngi": "महँगी",
+    "mushkil": "मुश्किल", "aasan": "आसान", "zaroor": "ज़रूर",
+    "zaroori": "ज़रूरी", "zaroorat": "ज़रूरत", "majboori": "मजबूरी",
+    "samasya": "समस्या", "dikkat": "दिक्कत", "pareshani": "परेशानी",
+    "hal": "हल", "ilaaj": "इलाज", "mauka": "मौका",
+    "samay": "समय", "waqt": "वक़्त", "der": "देर",
+    "jaldi": "जल्दी", "turant": "तुरंत", "faayda": "फ़ायदा",
+    "nuksaan": "नुक़सान", "nuksan": "नुक़सान", "bharosa": "भरोसा",
+    "vishwas": "विश्वास", "shak": "शक", "sawaal": "सवाल",
+    "sawal": "सवाल", "jawaab": "जवाब", "jawab": "जवाब",
+    "baatcheet": "बातचीत", "salaah": "सलाह", "salah": "सलाह",
+    "ray": "राय", "faisla": "फ़ैसला", "soch": "सोच",
+    "samajhdaari": "समझदारी", "galti": "ग़लती", "galat": "ग़लत",
+    "theek": "ठीक", "thik": "ठीक", "pakka": "पक्का",
+    "pakki": "पक्की", "kaccha": "कच्चा", "mazboot": "मज़बूत",
+    "kamzor": "कमज़ोर", "taakat": "ताक़त", "himmat": "हिम्मत", "na": "ना", "kar": "कर",
+    "karna": "करना", "karne": "करने", "karke": "करके",
 }
+
+
+_MONTHS_HI = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
+              "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
+
+
+def _digits_hindi(digits: str) -> str:
+    """Phone/OTP: ek-ek ank bolo — 98765 -> नौ, आठ, सात, छह, पाँच."""
+    return ", ".join(_ONES[int(d)] for d in digits if d.isdigit())
 
 
 def normalize_for_speech(text: str) -> str:
     """Bolne se pehle text ko saaf Hindi pronunciation me badlo."""
     text = text.strip()
+    # Phone number (10 ank, +91 ke saath ya bina) — ank-dar-ank bolo,
+    # warna 9876543210 ek bada number ban jayega.
+    text = re.sub(
+        r"(?:\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b",
+        lambda m: _digits_hindi(re.sub(r"\D", "", m.group(0))[-10:]), text)
+    # Date: 23/12/2026 -> तेईस दिसंबर दो हज़ार छब्बीस
+    def _date(m):
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1 <= d <= 31 and 1 <= mo <= 12:
+            return f"{_num_hindi(d)} {_MONTHS_HI[mo - 1]} {_num_hindi(y)}"
+        return m.group(0)
+    text = re.sub(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", _date, text)
+    # Time: 11:30 -> ग्यारह बजकर तीस मिनट; 11:00 am -> ग्यारह बजे सुबह
+    def _time(m):
+        h, mi = int(m.group(1)), int(m.group(2))
+        suffix = {"am": " सुबह", "pm": " शाम"}.get((m.group(3) or "").lower(), "")
+        if mi == 0:
+            return f"{_num_hindi(h)} बजे{suffix}"
+        return f"{_num_hindi(h)} बजकर {_num_hindi(mi)} मिनट{suffix}"
+    text = re.sub(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", _time, text, flags=re.I)
+    # Decimal: 4.5 -> चार दशमलव पाँच; 4.50 -> चार दशमलव पाँच शून्य
+    text = re.sub(
+        r"\b(\d+)\.(\d+)\b",
+        lambda m: (_num_hindi(int(m.group(1))) + " दशमलव "
+                   + " ".join(_ONES[int(d)] for d in m.group(2))), text)
+    # Negative: -500 -> माइनस पाँच सौ
+    text = re.sub(r"-\s*(\d[\d,]*)",
+                  lambda m: "माइनस " + _num_hindi(int(m.group(1).replace(",", ""))), text)
     text = re.sub(r"₹\s*([\d,]+)", lambda m: _num_hindi(int(m.group(1).replace(",", ""))) + " रुपये", text)
+    text = text.replace("₹", " रुपये ")
     text = re.sub(r"([\d,]+)\s*%", lambda m: _num_hindi(int(m.group(1).replace(",", ""))) + " प्रतिशत", text)
     text = re.sub(r"\b\d[\d,]*\b", lambda m: _num_hindi(int(m.group(0).replace(",", ""))), text)
     # Hinglish shabd Devanagari me (jo map me hain)
