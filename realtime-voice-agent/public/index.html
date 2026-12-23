@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="hi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,6 +12,7 @@
         p { color: #6b7280; font-size: 14px; margin-bottom: 2rem; }
         button { background-color: #3b82f6; color: white; border: none; padding: 14px 28px; border-radius: 9999px; font-size: 18px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; box-shadow: 0 4px 6px rgba(59, 130, 246, 0.3); }
         button:hover { background-color: #2563eb; transform: translateY(-1px); }
+        button:disabled { background-color: #93c5fd; cursor: wait; transform: none; }
         button.listening { background-color: #ef4444; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); animation: pulse 1.5s infinite; }
         @keyframes pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { transform: scale(1.05); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
         #status { margin-top: 20px; font-weight: 500; color: #4b5563; }
@@ -21,14 +22,14 @@
     </style>
 </head>
 <body>
-    <div class="card">
-        <h2>Zero-Delay Voice Agent</h2>
-        <p>100% Free • Real-Time WebSockets • Groq LPU</p>
-        <button id="talkBtn">Start Call</button>
-        <div id="status">Ready to connect</div>
-        
-        <div class="chat-log" id="chatLog" style="display: none;"></div>
-    </div>
+    <main class="card" aria-labelledby="pageTitle">
+        <h2 id="pageTitle">Voice Agent</h2>
+        <p>Hindi, Hinglish aur English me baat karo</p>
+        <button id="talkBtn" type="button" aria-label="Voice call shuru ya band karo" aria-pressed="false">Start Call</button>
+        <div id="status" role="status" aria-live="polite">Ready to connect</div>
+
+        <div class="chat-log" id="chatLog" role="log" aria-label="Baat-cheet ka log" aria-live="polite" style="display: none;"></div>
+    </main>
     <script src="app.js"></script>
 </body>
 </html>

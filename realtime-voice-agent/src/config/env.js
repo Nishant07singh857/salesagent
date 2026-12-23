@@ -10,6 +10,10 @@ dotenv.config({ path: path.join(__dirname, '../../.env') });
 export const config = {
   PORT: process.env.PORT || 3000,
   HOST: process.env.HOST || '127.0.0.1',
+  // Privacy: transcript sirf explicit debug opt-in par log hoga.
+  DEBUG_TRANSCRIPT: ['1', 'true', 'yes'].includes(
+    String(process.env.DEBUG_TRANSCRIPT || '').trim().toLowerCase(),
+  ),
   GROQ_API_KEY: process.env.GROQ_API_KEY || '',
   GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
   TTS_VOICE: process.env.TTS_VOICE || 'hi-IN-MadhurNeural',

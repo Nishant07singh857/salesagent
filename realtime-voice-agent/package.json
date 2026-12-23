@@ -1,7 +1,7 @@
 {
   "name": "realtime-voice-agent",
   "version": "1.0.0",
-  "description": "Zero-delay real-time voice agent using Groq and Edge-TTS",
+  "description": "Real-time Hindi, Hinglish and English voice agent using Groq and Edge-TTS",
   "main": "src/server.js",
   "type": "module",
   "scripts": {

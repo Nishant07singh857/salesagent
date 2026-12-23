@@ -54,46 +54,80 @@ function selectVoice(text, requestedVoice) {
     return 'en-IN-PrabhatNeural';
 }
 
+const TTS_TIMEOUT_MS = 10_000;
+
 /**
- * Generate audio buffer using Microsoft Edge TTS with automatic retry and error protection
+ * Generate audio buffer using Microsoft Edge TTS.
+ * Poori operation (connect + synthesis + stream) par 10 second ki sakht
+ * deadline hai, taaki ek atki hui TTS request poora turn na roke.
  */
 export async function generateTTSBuffer(text, targetVoice = null) {
     const cleaned = cleanTextForSpeech(text);
     if (!cleaned) return null;
 
     const voice = selectVoice(cleaned, targetVoice);
+    const tts = new MsEdgeTTS();
+    let stream = null;
+    let timeoutId = null;
 
-    try {
-        const tts = new MsEdgeTTS();
+    const operation = (async () => {
         // Always pass empty object `{}` as 3rd param to prevent voiceLocale undefined error in msedge-tts
         await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3, {});
-        
+
         const result = await tts.toStream(cleaned);
-        const stream = result.audioStream;
+        stream = result.audioStream;
 
         return await new Promise((resolve, reject) => {
             const chunks = [];
             let finished = false;
 
+            const cleanup = () => {
+                stream.off('data', onData);
+                stream.off('end', onDone);
+                stream.off('close', onDone);
+                stream.off('error', onError);
+            };
+            const onData = (chunk) => chunks.push(chunk);
             const onDone = () => {
-                if (!finished) {
-                    finished = true;
-                    resolve(Buffer.concat(chunks));
-                }
+                if (finished) return;
+                finished = true;
+                cleanup();
+                resolve(Buffer.concat(chunks));
+            };
+            const onError = (err) => {
+                if (finished) return;
+                finished = true;
+                cleanup();
+                reject(err);
             };
 
-            stream.on('data', (chunk) => chunks.push(chunk));
+            stream.on('data', onData);
             stream.on('end', onDone);
             stream.on('close', onDone);
-            stream.on('error', (err) => {
-                if (!finished) {
-                    finished = true;
-                    reject(err);
-                }
-            });
+            stream.on('error', onError);
         });
+    })();
+
+    // Timeout ke baad operation late fail ho to unhandled rejection na bane.
+    operation.catch(() => {});
+
+    try {
+        return await Promise.race([
+            operation,
+            new Promise((_, reject) => {
+                timeoutId = setTimeout(() => {
+                    try { stream?.destroy?.(new Error('TTS timeout')); } catch {}
+                    try { tts.close?.(); } catch {}
+                    reject(new Error(`TTS timed out after ${TTS_TIMEOUT_MS}ms`));
+                }, TTS_TIMEOUT_MS);
+            }),
+        ]);
     } catch (error) {
-        console.error(`[TTS Service] Error generating audio for "${cleaned.slice(0, 30)}...":`, error?.message || error);
+        // Transcript log nahi karna; sirf error ki wajah kaafi hai.
+        console.error('[TTS Service] Error generating audio:', error?.message || error);
         return null;
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        try { tts.close?.(); } catch {}
     }
 }

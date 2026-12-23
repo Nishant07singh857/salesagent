@@ -4,7 +4,13 @@ const chatLog = document.getElementById('chatLog');
 
 let ws = null;
 let isCallActive = false;
+let isStartingCall = false;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
 let recognition = null;
+let recognitionRestartAttempts = 0;
+let recognitionRestartTimer = null;
+let recognitionStartedAt = 0;
 let audioQueue = [];
 let isPlaying = false;
 let currentSource = null;
@@ -22,14 +28,32 @@ function getAudioContext() {
     return audioContext;
 }
 
-// Connect WebSocket with auto-reconnect
+function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectAttempts += 1;
+    // 1s, 2s, 4s, 8s... max 30s; halka jitter taaki sab client ek saath na aayein.
+    const baseDelay = Math.min(1000 * (2 ** (reconnectAttempts - 1)), 30_000);
+    const delay = baseDelay + Math.floor(Math.random() * 250);
+    statusDiv.innerText = `Disconnected. ${Math.ceil(delay / 1000)} second me reconnect hoga...`;
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectWebSocket();
+    }, delay);
+}
+
+// Connect WebSocket with exponential-backoff auto-reconnect
 function connectWebSocket() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${protocol}//${window.location.host}`);
 
     ws.onopen = () => {
         console.log('[WebSocket] Connected');
-        if (!isCallActive) {
+        reconnectAttempts = 0;
+        if (!isCallActive && !isStartingCall) {
             statusDiv.innerText = "Connected to Server. Ready to call.";
         }
     };
@@ -61,12 +85,13 @@ function connectWebSocket() {
 
     ws.onclose = () => {
         console.log('[WebSocket] Disconnected');
-        statusDiv.innerText = "Disconnected. Reconnecting...";
-        setTimeout(connectWebSocket, 3000);
+        ws = null;
+        scheduleReconnect();
     };
 
     ws.onerror = (err) => {
         console.error('[WebSocket] Error:', err);
+        // onclose ke baad hi reconnect schedule hoga; yahan duplicate timer nahi.
     };
 }
 
@@ -119,7 +144,11 @@ async function playNextAudio() {
 async function startAudioSession() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-        alert("Your browser does not support Speech Recognition. Please use Google Chrome or Microsoft Edge.");
+        statusDiv.innerText = "Is browser me speech recognition support nahi hai. Google Chrome ya Microsoft Edge use karo.";
+        return false;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+        statusDiv.innerText = "Microphone access available nahi hai. Secure page (HTTPS/localhost) par Chrome ya Edge use karo.";
         return false;
     }
 
@@ -135,7 +164,15 @@ async function startAudioSession() {
         });
         console.log('[Audio] Hardware Noise Suppression and Echo Cancellation active');
     } catch (err) {
-        console.warn('[Audio] getUserMedia DSP activation notice:', err.message);
+        console.warn('[Audio] Microphone access failed:', err?.name || err?.message || err);
+        if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+            statusDiv.innerText = "Microphone permission denied. Browser settings me mic allow karke dobara Start Call dabao.";
+        } else if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') {
+            statusDiv.innerText = "Microphone nahi mila. Mic connect karke dobara try karo.";
+        } else {
+            statusDiv.innerText = "Microphone start nahi ho paya. Dobara try karo.";
+        }
+        return false;
     }
 
     recognition = new SpeechRecognition();
@@ -146,6 +183,11 @@ async function startAudioSession() {
     recognition.maxAlternatives = 1;
 
     let finalTranscript = '';
+    const activeRecognition = recognition;
+
+    recognition.onstart = () => {
+        recognitionStartedAt = Date.now();
+    };
 
     recognition.onspeechstart = () => {
         // Instant barge-in: If user starts speaking while agent is talking, cut off agent audio immediately
@@ -207,24 +249,40 @@ async function startAudioSession() {
     };
 
     recognition.onerror = (event) => {
-        if (event.error === 'no-speech') {
-            // Normal silence pause, keep listening
+        if (event.error === 'no-speech' || event.error === 'aborted') {
+            // Normal silence/manual stop; onend delayed restart sambhalega.
             return;
         }
         console.warn("[Speech] Recognition notice:", event.error);
-        if (event.error === 'not-allowed') {
-            statusDiv.innerText = "Microphone permission denied.";
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
             endCall();
+            statusDiv.innerText = "Microphone permission denied. Browser settings me mic allow karke dobara Start Call dabao.";
         }
     };
 
     recognition.onend = () => {
-        // Automatically keep alive if call is still active
-        if (isCallActive) {
-            try {
-                recognition.start();
-            } catch (e) {}
+        if (!isCallActive || recognition !== activeRecognition) return;
+
+        // Turant restart se error loop/CPU spam hota hai. 500ms se shuru karke
+        // exponential backoff, max 10 second. Lambi stable session ke baad reset.
+        if (Date.now() - recognitionStartedAt > 5000) {
+            recognitionRestartAttempts = 0;
         }
+        recognitionRestartAttempts += 1;
+        const delay = Math.min(
+            500 * (2 ** (recognitionRestartAttempts - 1)),
+            10_000,
+        );
+        clearTimeout(recognitionRestartTimer);
+        recognitionRestartTimer = setTimeout(() => {
+            recognitionRestartTimer = null;
+            if (!isCallActive || recognition !== activeRecognition) return;
+            try {
+                activeRecognition.start();
+            } catch (e) {
+                console.warn('[Speech] Recognition restart failed:', e?.message || e);
+            }
+        }, delay);
     };
 
     try {
@@ -236,23 +294,76 @@ async function startAudioSession() {
     }
 }
 
-function startCall() {
-    getAudioContext();
-    isCallActive = true;
-    talkBtn.innerText = "End Call";
-    talkBtn.classList.add('listening');
-    statusDiv.innerText = "Listening... Speak naturally.";
+async function startCall() {
+    if (isCallActive || isStartingCall) return;
 
-    startAudioSession();
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        statusDiv.innerText = "Server se connection ready nahi hai. Connect hone par dobara Start Call dabao.";
+        connectWebSocket();
+        return;
+    }
+
+    isStartingCall = true;
+    talkBtn.disabled = true;
+    talkBtn.setAttribute('aria-pressed', 'true');
+    statusDiv.innerText = "Microphone permission check ho raha hai...";
+
+    try {
+        getAudioContext();
+        // Recognition onend isi flag ko dekhta hai; mic fail ho to rollback hoga.
+        isCallActive = true;
+        const started = await startAudioSession();
+        if (started && (!ws || ws.readyState !== WebSocket.OPEN)) {
+            endCall();
+            statusDiv.innerText = "Server se connection toot gaya. Connect hone par dobara Start Call dabao.";
+            connectWebSocket();
+            return;
+        }
+        if (!started) {
+            isCallActive = false;
+            talkBtn.innerText = "Start Call";
+            talkBtn.classList.remove('listening');
+            talkBtn.setAttribute('aria-pressed', 'false');
+            if (micMediaStream) {
+                micMediaStream.getTracks().forEach(track => track.stop());
+                micMediaStream = null;
+            }
+            recognition = null;
+            return;
+        }
+
+        talkBtn.innerText = "End Call";
+        talkBtn.classList.add('listening');
+        statusDiv.innerText = "Listening... Speak naturally.";
+    } catch (err) {
+        console.error('[Call] Start failed:', err?.message || err);
+        isCallActive = false;
+        talkBtn.innerText = "Start Call";
+        talkBtn.classList.remove('listening');
+        talkBtn.setAttribute('aria-pressed', 'false');
+        statusDiv.innerText = "Call start nahi ho payi. Dobara try karo.";
+    } finally {
+        isStartingCall = false;
+        talkBtn.disabled = false;
+    }
 }
 
 function endCall() {
+    const wasActive = isCallActive;
     isCallActive = false;
+    isStartingCall = false;
+    talkBtn.disabled = false;
     talkBtn.innerText = "Start Call";
     talkBtn.classList.remove('listening');
-    statusDiv.innerText = "Call ended.";
+    talkBtn.setAttribute('aria-pressed', 'false');
+    if (wasActive) {
+        statusDiv.innerText = "Call ended.";
+    }
 
     stopCurrentAudio();
+    clearTimeout(recognitionRestartTimer);
+    recognitionRestartTimer = null;
+    recognitionRestartAttempts = 0;
 
     if (recognition) {
         try {

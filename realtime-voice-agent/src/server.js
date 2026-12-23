@@ -60,7 +60,9 @@ wss.on('connection', (ws) => {
                 // Voice allowlist: bahar ki voice ignore, language se auto-detect hoga
                 const voice = ALLOWED_VOICES.has(data.voice) ? data.voice : null;
 
-                console.log('[User Speech]:', text);
+                if (config.DEBUG_TRANSCRIPT) {
+                    console.log('[User Speech]:', text);
+                }
 
                 // Cancel any previous in-flight generation
                 if (currentAbortController) {
@@ -85,7 +87,9 @@ wss.on('connection', (ws) => {
                         break;
                     }
 
-                    console.log('[Agent sentence]:', sentence);
+                    if (config.DEBUG_TRANSCRIPT) {
+                        console.log('[Agent sentence]:', sentence);
+                    }
                     assistantResponse += sentence + " ";
 
                     // Generate audio for this sentence with natural voice
