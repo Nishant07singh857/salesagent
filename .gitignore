@@ -63,3 +63,4 @@ tmp/
 
 # Trained adapter binary (zip se alag rakho)
 voice-agents/model/**/*.safetensors
+voice-agents/voices/nishant_reference.wav

@@ -220,9 +220,43 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
     return "Hmm, samajh gaya."
 
 
+TTS_PROVIDER = os.getenv("TTS_PROVIDER", "own")  # own (apni awaz) | piper
+
+
 def synthesize(text: str) -> bytes:
+    """Text -> 8 kHz mu-law bytes (Twilio-ready).
+    Pehle apni awaz (own voice clone), na mile to Priyamvada (Piper)."""
+    if TTS_PROVIDER == "own":
+        try:
+            import own_voice
+            if own_voice.available():
+                return _wav_to_mulaw(own_voice.synthesize_wav(text))
+        except Exception as e:
+            print(f"[own-voice fallback to piper] {e}")
+    return _synthesize_piper(text)
+
+
+def _wav_to_mulaw(wav_bytes: bytes) -> bytes:
+    with wave.open(io.BytesIO(wav_bytes), "rb") as w:
+        rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+    if rate != 8000:
+        pcm, _ = audioop.ratecv(pcm, 2, 1, rate, 8000, None)
+    return _loud_mulaw(pcm)
+
+
+def _loud_mulaw(pcm: bytes) -> bytes:
+    if VOICE_GAIN != 1.0:
+        import array, math
+        samples = array.array("h")
+        samples.frombytes(pcm)
+        pcm = array.array("h", (
+            int(32000 * math.tanh((x * VOICE_GAIN) / 32000)) for x in samples)).tobytes()
+    return audioop.lin2ulaw(pcm, 2)
+
+
+def _synthesize_piper(text: str) -> bytes:
     """
-    Text -> 8kHz mu-law bytes (Twilio ready).
+    Text -> 8kHz mu-law bytes (Twilio ready) via Piper.
     Raises RuntimeError agar Piper model files nahi milein.
     """
     if not (os.path.exists(PIPER_MODEL) and os.path.exists(PIPER_CONFIG)):
@@ -245,15 +279,7 @@ def synthesize(text: str) -> bytes:
         rate = w.getframerate()
     if rate != 8000:
         pcm, _ = audioop.ratecv(pcm, 2, 1, rate, 8000, None)
-    # Loud + clean: gain badhao, soft-clip se phatne wali awaz roko
-    if VOICE_GAIN != 1.0:
-        import array, math
-        samples = array.array("h")
-        samples.frombytes(pcm)
-        out = array.array("h", (
-            int(32000 * math.tanh((x * VOICE_GAIN) / 32000)) for x in samples))
-        pcm = out.tobytes()
-    return audioop.lin2ulaw(pcm, 2)
+    return _loud_mulaw(pcm)
 
 
 def mulaw_to_frames(mulaw: bytes, ms: int = 20):
