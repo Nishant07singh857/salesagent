@@ -112,7 +112,7 @@ export async function generateTTSBuffer(text, targetVoice = null) {
     operation.catch(() => {});
 
     try {
-        return await Promise.race([
+        const buffer = await Promise.race([
             operation,
             new Promise((_, reject) => {
                 timeoutId = setTimeout(() => {
@@ -122,6 +122,7 @@ export async function generateTTSBuffer(text, targetVoice = null) {
                 }, TTS_TIMEOUT_MS);
             }),
         ]);
+        return buffer && buffer.length > 0 ? buffer : null;
     } catch (error) {
         // Transcript log nahi karna; sirf error ki wajah kaafi hai.
         console.error('[TTS Service] Error generating audio:', error?.message || error);

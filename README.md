@@ -1,6 +1,6 @@
 # 🎙️ SalesAgent AI — Real-Time Autonomous Duplex Voice Sales Architecture
 
-> **An ultra-low latency, full-duplex conversational voice AI system engineered for sales closing, objection handling, appointment booking, and customer support. Operates over WebRTC WebSockets, Twilio telephony, and physical Android SIM cards.**
+> **Ek Hindi/Hinglish voice sales agent ka work-in-progress repo: browser web agent, Twilio phone agent aur Android SIM bridge ka source. Sach wali sthiti neeche "Current Project Status" me hai — Twilio live call, Android APK aur web agent ka asal mic test abhi pending hain, isliye ise production-ready mat samjho.**
 
 ---
 
@@ -27,10 +27,10 @@
 ## 🌟 Executive Overview
 
 **SalesAgent AI** is designed to solve the critical hurdles of commercial voice bots:
-- **Zero-Delay Response (<500ms):** Employs Groq LPU inference (`qwen/qwen3.8-27b`) and sentence-boundary streaming TTS to mimic natural human speech cadences.
-- **Hardware-Level DSP Audio Filtering:** Eliminates background fan noise, room echo, keyboard clicks, and distant voices using WebRTC hardware echo cancellation and noise suppression.
-- **Instant Full-Duplex Barge-In:** When the user interrupts mid-sentence, the agent instantly ceases audio playback, aborts pending token generation, and listens without overlap.
-- **Physical SIM & Telephony Support:** Supports standard WebRTC in the browser, Twilio Media Streams, and direct Android InCallService physical SIM cards to bypass expensive per-minute VoIP carrier bills.
+- **Groq brain (cloud mode):** Groq inference (`openai/gpt-oss-120b` — purana `llama-3.3-70b` model band ho chuka hai) aur sentence-boundary streaming TTS. Asal latency ka koi measured number abhi nahi hai, isliye "<500ms" jaisa daava nahi kiya gaya.
+- **Browser DSP constraints:** Web agent mic par `echoCancellation` / `noiseSuppression` / `autoGainControl` mangta hai. Ye shor kam kar sakta hai, khatm karne ki guarantee nahi — asal mic test abhi pending hai.
+- **Barge-In (code me hai, live verify pending):** User beech me bole to playback rokne aur pending generation abort karne ka code hai; asal browser call par ye abhi test nahi hua.
+- **Telephony (pending):** Twilio Media Streams ka code hai lekin live Twilio call abhi nahi hui. Android SIM bridge sirf source hai, APK bana/test nahi hua — "carrier bill bachega" wala daava abhi sabit nahi hai.
 - **60,000 English Dataset Lines:** Sales dialogue datasets (see dataset section). Note: ye lines English me hain, Hindi training ke liye alag hand-written Hindi+Hinglish data use hua hai.
 
 ---
@@ -50,6 +50,9 @@ Sirf wahi "done" likha hai jo asal me chala kar test hua hai:
 | **Web agent server boot** | `Partial` | Server start hota hai, page aur Start Call UI load hota hai, voice config `hi-IN-SwaraNeural` hai. **Asli Hindi web call test abhi pending hai** (apni machine par Groq key ke saath karna hai). |
 | **Sales datasets** | `Present` | Kul **60,000 lines, sab English** (neeche dataset section dekho). Devanagari Hindi lines inme zero hain. |
 | **Android SIM bridge** | `Source only` | Sirf Kotlin source code hai. **APK abhi bana/test nahi hua hai.** |
+| **Own voice clone** | `Bana hai, slow hai` | Clone ban gaya hai lekin CPU par **1-2 minute per line** lagta hai — live call ke liye abhi kaam ka nahi. Quality par user ka verdict pending hai (Chatterbox test abhi suna nahi gaya). |
+| **1.5B model** | `Trained, integrated nahi` | 1.5B model train ho chuka hai lekin repo me integrated **nahi** hai — chalta abhi 0.5B hi hai. |
+| **3B training pack** | `Ready, chalana baki` | 3B Colab pack ready hai, user ko khud chalana hai. Train/integrate dono baki. |
 
 ---
 
@@ -60,10 +63,12 @@ Sirf wahi "done" likha hai jo asal me chala kar test hua hai:
 | **Web agent Hindi call test** | Pending — apni machine par `GROQ_API_KEY` ke saath real call test karna hai. |
 | **Twilio live call** | Pending — Twilio account, number aur public domain/ngrok ke saath asal phone call test abhi nahi hua. |
 | **Android APK** | Pending — source hai, APK build + SIM call test baki hai. |
-| **Own voice clone** | In progress — reference recording ready hai, clone test/quality verification baki hai. Setup neeche diya hai. |
-| **Bada/better sales model** | Pending — abhi 0.5B small model hai. Behtar quality ke liye bada model (jaise 3B) GPU par train karna hoga. |
+| **Own voice clone quality/speed** | Pending — clone bana hai par CPU par 1-2 min/line hai; quality verdict (Chatterbox test) pending hai. GPU/pre-render ke bina live call mushkil hai. |
+| **1.5B model integration** | Pending — trained hai, repo me lagana aur test karna baki hai. |
+| **3B model training** | Pending — Colab pack ready hai, user ko chalana hai; uske baad integration bhi baki. |
+| **Guardrail (jhute wade rokna)** | Lag raha hai — agent price/discount/guarantee/refund jaisi baatein khud se na bole, is par kaam chal raha hai. Abhi ise pakka mat samjho; customer demo se pehle test zaroori hai. |
 | **Production deployment** | Pending — hosting, CI/eval aur real customer testing baki hai. |
-| **Production database** | Pending — abhi local `leads.csv` / `bookings.json` hai (PII hai, gitignore me hai). |
+| **Production database** | Pending — abhi local `leads.csv` / `bookings.json` hai. ⚠️ Dono par gitignore pattern hai par file **tracked** hain, isliye asal customer data commit me ja sakta hai — untrack karna baki hai (neeche PII warning dekho). |
 
 ---
 
@@ -84,14 +89,14 @@ flowchart TD
 
     subgraph SpeechToText ["Speech-To-Text (STT)"]
         WebSTT["Web Speech API (en-IN / hi-IN)"]
-        GroqWhisper["Groq Cloud Whisper-large-v3 (150ms)"]
+        GroqWhisper["Groq Cloud Whisper-large-v3"]
         LocalWhisper["Faster-Whisper (Silero VAD)"]
     end
 
     subgraph LLMStreaming ["Intelligence Core"]
-        GroqLPU["Groq LPU Engine (Qwen 2.5 3B / 27B)"]
+        GroqLPU["Groq Engine (openai/gpt-oss-120b)"]
         Tools["Dynamic Tool Dispatcher (Booking/Lead/FAQ)"]
-        LocalOllama["Local Model Fallback (Ollama / KoboldCpp)"]
+        LocalOllama["Local Model (Qwen2.5-0.5B LoRA, integrated)"]
     end
 
     subgraph TextToSpeech ["Voice Synthesis (TTS)"]
@@ -116,7 +121,7 @@ flowchart TD
 - **Frontend (`public/`):**
   - Card UI with clean responsive design and real-time conversation transcript.
   - Active DSP microphone stream (`echoCancellation: true`, `noiseSuppression: true`, `autoGainControl: true`).
-  - True barge-in: Stops active speaker buffer immediately via `AudioBufferSourceNode.stop(0)`.
+  - Barge-in code: speaker buffer `AudioBufferSourceNode.stop(0)` se rokta hai. **Asal mic call par test pending hai.**
 - **Backend (`src/`):**
   - Node.js Express server with native WebSockets.
   - `llm.service.js`: Streams completion chunks on punctuation pauses (`[.!?।\n]`) with `AbortController` cancellation.
@@ -137,10 +142,10 @@ flowchart TD
 
 ### 3. Android Physical SIM Bridge (`android-bridge-source/`) — SOURCE ONLY, APK pending
 - **Android InCallService (`VoiceAgentCallService.kt`):**
-  - Hooks into Android's default dialer framework.
-  - Answers and routes active GSM / VoLTE calls from an unlimited SIM card.
+  - Android default dialer framework (InCallService) se judne ka source code hai.
+  - **APK build aur asal SIM call test abhi nahi hua** — ye design hai, sabit feature nahi.
 - **WebSocket Manager (`WebSocketManager.kt`):**
-  - Streams full-duplex PCM audio over local WiFi or tunneling to the voice agent server without carrier API charges.
+  - PCM audio WebSocket se voice agent server tak bhejne ka source hai. Carrier charge bachega ya nahi, ye APK test ke baad hi pata chalega.
 
 ---
 
@@ -186,8 +191,14 @@ realtime-voice-agent/
    ```env
    PORT=3000
    GROQ_API_KEY=gsk_your_groq_api_key_here
+   GROQ_MODEL=openai/gpt-oss-120b
    TTS_VOICE=hi-IN-SwaraNeural
    ```
+   - `GROQ_MODEL=openai/gpt-oss-120b` zaroor rakho — purana
+     `llama-3.3-70b` model Groq par band ho chuka hai, wo rakha to
+     jawab nahi aayega.
+   - Node.js chahiye (`npm install` ke liye); repo me Node version
+     pin nahi hai.
    - `TTS_VOICE=hi-IN-SwaraNeural` = female Hindi voice (current default).
      Male Hindi voice chahiye to `TTS_VOICE=hi-IN-MadhurNeural` rakho.
    - Apni `GROQ_API_KEY` sirf apni `.env` me rakho, kahin share/commit mat karo.
@@ -198,17 +209,22 @@ realtime-voice-agent/
    ```bash
    npm start
    ```
-5. Open your browser at `http://localhost:3000` and click **Start Call**.
+5. Open your browser at `http://localhost:3000` and click **Start Call**. **Note:** server boot test hua hai, asal Hindi mic call ka test abhi pending hai — pehli baar chalane par mic permission aur awaz dhyaan se check karo.
 
 ---
 
 ### B. Telephony Agent (phone agent)
 
-1. Folder me jao aur basic dependencies lagao:
+1. Folder me jao, virtual environment banao aur basic dependencies lagao:
    ```bash
    cd voice-agents
+   python -m venv .venv
+   # Windows: .venv\Scripts\activate   |   Linux/Mac: source .venv/bin/activate
    pip install -r requirements.txt
    ```
+   (Shortcut: `./start.sh` pehli baar `.env` bana kar ruk jata hai aur
+   dependencies bhi laga deta hai — lekin local model / own voice ke
+   extra requirements alag se lagane padenge, neeche dekho.)
 2. **Hindi voice download karo** (Priyamvada female, ~61 MB — repo me nahi hoti):
    ```bash
    python download_voice.py
@@ -218,12 +234,16 @@ realtime-voice-agent/
    ```bash
    pip install -r requirements-local.txt
    ```
-   Phir trained-model zip se adapter file is jagah rakho:
+   Phir trained-model zip se **dono** file is jagah rakho:
    ```
    voice-agents/model/hindi-hinglish-lora/adapter_model.safetensors
+   voice-agents/model/hindi-hinglish-lora/tokenizer.json
    ```
-   (34 MB adapter binary GitHub repo me nahi hai, isliye zip se rakhna padta hai.
-   `adapter_config.json` repo me pehle se hai.)
+   (Adapter binary GitHub repo me nahi hai, isliye zip se rakhna padta hai.
+   `adapter_config.json` repo me pehle se hai. `tokenizer.json` bhool gaye
+   to local model load nahi hoga — code teeno file check karta hai.
+   Dhyaan: chalta sirf 0.5B model hai; 1.5B trained hai par integrated
+   nahi, 3B pack alag se chalana hai.)
 4. **Apni awaz (own voice clone) — optional:**
    ```bash
    pip install -r requirements-own-voice.txt
@@ -234,12 +254,18 @@ realtime-voice-agent/
    voice-agents/voices/nishant_reference.wav
    ```
    Ye file personal hai, `.gitignore` me hai — commit mat karo.
+   **Speed warning:** clone CPU par 1-2 minute per line leta hai, isliye
+   live call me ye abhi kaam nahi karega; ye sirf test/pre-render ke
+   liye hai. Quality par final verdict abhi pending hai.
 5. `.env` banao (`.env.example` copy karke) aur settings rakho:
    ```env
    LLM_PROVIDER=local
    TTS_PROVIDER=own
    VOICE_GENDER=male
+   GROQ_MODEL=openai/gpt-oss-120b
    ```
+   - `GROQ_MODEL=openai/gpt-oss-120b` rakho — purana `llama-3.3-70b`
+     band ho chuka hai (Groq mode me ye galat rakha to jawab nahi aayega).
    - `LLM_PROVIDER=local` = trained Hindi+Hinglish model. Booking/support
      tools chahiye to `LLM_PROVIDER=groq` rakho aur apni `GROQ_API_KEY` dalo.
    - `TTS_PROVIDER=own` = apni awaz ka clone (reference recording chahiye).
@@ -260,6 +286,8 @@ realtime-voice-agent/
 ---
 
 ## 🎓 Model Fine-Tuning Guide (Colab + Unsloth)
+
+> **Note:** Ye ek generic guide hai English dataset par. Asal Hindi+Hinglish model is guide se nahi bana tha — wo alag hand-written Hindi+Hinglish data par 0.5B LoRA hai (1.5B trained, integrated nahi; 3B Colab pack alag ready hai). GGUF/Ollama wala rasta is repo me integrated nahi hai.
 
 To train your own local open-weight model on `sales_training_30000.jsonl`:
 
@@ -290,7 +318,7 @@ To train your own local open-weight model on `sales_training_30000.jsonl`:
 ## 📂 Repository Directory Structure
 
 ```text
-voice-agents/
+salesagent/  (repo root)
 ├── README.md                      # Comprehensive project documentation
 ├── .gitignore                     # Git ignore rules for node_modules, .env, and large binaries
 ├── android-bridge-source/         # Android SIM bridge — SOURCE ONLY, APK pending
@@ -334,22 +362,31 @@ voice-agents/
     ├── brain.py                  # CallBrain, RMS noise filter, & Whisper STT
     ├── agents.py                 # Booking, Support, & Lead agent prompts
     ├── tools_impl.py             # Slot checker, booking, lead CSV, and FAQ tools
-    ├── smoke_test.py             # 17-point test suite for tool validation
+    ├── smoke_test.py             # tool validation smoke test
     ├── demo_booking.py           # Interactive booking agent CLI
     ├── demo_support.py           # Interactive support agent CLI
     ├── demo_lead.py              # Interactive lead qualification CLI
-    ├── model/hindi-hinglish-lora/ # adapter_config.json (safetensors zip se)
-    ├── voices/                    # hi_IN.onnx (download se), nishant_reference.wav (personal)
-    └── data/                      # PII — gitignore me hai
-        ├── bookings.json         # Appointment booking database
+    ├── model/hindi-hinglish-lora/ # adapter_config.json repo me; safetensors + tokenizer.json zip se
+    ├── voices/                    # repo me NAHI hai — hi_IN.onnx download se, nishant_reference.wav personal
+    └── data/
+        ├── bookings.json         # booking data (gitignore pattern hai, par file abhi tracked hai — neeche warning)
         ├── faq.md                # Knowledge base articles
-        ├── leads.csv             # Collected lead entries
+        ├── leads.csv             # lead entries (gitignore pattern hai, par file abhi tracked hai — neeche warning)
         └── slots.json            # Available appointment schedule
+
+> **⚠️ PII warning:** `data/leads.csv` aur `data/bookings.json` par
+> `.gitignore` pattern laga hai, lekin dono file pehle se git me
+> **tracked** hain — tracked file ko gitignore nahi rokta. Matlab agent
+> inme asal customer data likhega to wo commit me ja sakta hai. Asal
+> istemal se pehle `git rm --cached voice-agents/data/leads.csv
+> voice-agents/data/bookings.json` karke untrack karna hoga (file
+> disk par rahegi). Abhi dono lagbhag khaali hain.
 ```
 
 ---
 
 ## 📄 License & Credits
 
+- **License: is repo me koi `LICENSE` file nahi hai.** Matlab code ke istemal/baantne ki koi likhit permission abhi nahi di gayi hai — license jodna repo malik ka faisla hai.
 - Built with [Groq Cloud LPU](https://groq.com/), [Microsoft Edge TTS](https://github.com/rany2/msedge-tts), [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper), and [FastAPI](https://fastapi.tiangolo.com/).
 - Dataset architecture and sales psychology frameworks synthesized from proven enterprise closing methodologies.

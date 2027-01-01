@@ -62,6 +62,7 @@ function connectWebSocket() {
         if (event.data instanceof Blob) {
             // Received audio chunk (Edge TTS MP3)
             const arrayBuffer = await event.data.arrayBuffer();
+            if (audioQueue.length >= 50) audioQueue.shift();
             audioQueue.push(arrayBuffer);
             playNextAudio();
         } else {
@@ -113,11 +114,10 @@ function stopCurrentAudio() {
 async function playNextAudio() {
     if (isPlaying || audioQueue.length === 0) return;
     isPlaying = true;
-
-    const ctx = getAudioContext();
     const arrayBuffer = audioQueue.shift();
 
     try {
+        const ctx = getAudioContext();
         const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
         const source = ctx.createBufferSource();
         source.buffer = audioBuffer;
@@ -213,7 +213,7 @@ async function startAudioSession() {
             }
 
             if (result.isFinal) {
-                finalTranscript = transcript;
+                finalTranscript = finalTranscript ? `${finalTranscript} ${transcript}` : transcript;
             } else {
                 interim += transcript;
             }
@@ -257,6 +257,11 @@ async function startAudioSession() {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
             endCall();
             statusDiv.innerText = "Microphone permission denied. Browser settings me mic allow karke dobara Start Call dabao.";
+        } else if (event.error === 'audio-capture') {
+            endCall();
+            statusDiv.innerText = "Microphone nahi mila. Mic connect karke dobara Start Call dabao.";
+        } else if (event.error === 'network') {
+            statusDiv.innerText = "Speech service ka network atka hai, dobara try ho raha hai...";
         }
     };
 
@@ -393,6 +398,7 @@ function appendLog(sender, text) {
     div.appendChild(document.createTextNode(' ' + text));
     div.style.marginBottom = "8px";
     chatLog.appendChild(div);
+    while (chatLog.children.length > 100) chatLog.removeChild(chatLog.firstChild);
     chatLog.scrollTop = chatLog.scrollHeight;
 }
 

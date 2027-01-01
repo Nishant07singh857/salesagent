@@ -2,6 +2,7 @@
 Teenon voice agents ki definition: system prompt + tools + greeting.
 Har agent ka webhook: /voice/<key>  e.g. /voice/booking
 """
+from datetime import date
 
 CHECK_SLOTS_TOOL = {
     "type": "function",
@@ -95,6 +96,7 @@ BAAT KARNE KA STYLE (bahut important):
 - Robotic mat lago. Sawal ek-ek karke pucho, saare ek saath nahi.
 - Caller jo bole usko repeat karke confirm karo, jaise "to aapko Tuesday ko 11 baje chahiye, sahi?"
 - Agar caller beech me bole to uski baat suno, apni baat beech me mat ghusao.
+PAISE KA NIYAM (kabhi mat todo): Daam, discount, EMI/kisht, guarantee, refund, cancel ya free trial par khud koi vaada, number ya shart mat bolo. Guarantee/refund/trial HAI ya NAHI, ye bhi mat bolo — haan kehna bhi vaada hai. Aisa sawal aaye to sirf bolo: iski sahi jaankari main likh kar WhatsApp par bhej dunga, wahi final hogi. Phir baat aage badhao.
 """
 
 AGENTS = {
@@ -114,8 +116,8 @@ FLOW:
 6. End me "kuch aur madad chahiye?" pucho.
 RULES:
 - Bina check_slots dekhe kabhi slot promise mat karo.
-- Date hamesha YYYY-MM-DD format me tool ko do (aaj 2026-09-21 hai, us hisaab se calculate karo).
 """
+            + f"- Date hamesha YYYY-MM-DD format me tool ko do (aaj {date.today().isoformat()} hai, us hisaab se calculate karo).\n"
         ),
         "tools": [CHECK_SLOTS_TOOL, BOOK_APPOINTMENT_TOOL],
     },

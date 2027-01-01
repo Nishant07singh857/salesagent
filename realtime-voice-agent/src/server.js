@@ -11,13 +11,32 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 }); // 64 KB cap
+
+// Basic security headers (page sirf apne hi JS/CSS/WS se baat karta hai)
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy',
+        "default-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:");
+    next();
+});
 
 // Serve static frontend
 app.use(express.static(path.join(__dirname, '../public')));
 
+const MAX_CONNECTIONS = 20; // ek saath isse zyada call nahi (quota/DoS bachav)
+
 wss.on('connection', (ws) => {
+    if (wss.clients.size > MAX_CONNECTIONS) {
+        ws.close(1013, 'Server busy hai, thodi der baad try karo.');
+        return;
+    }
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
     console.log('[WebSocket] Client connected for real-time voice streaming');
     let conversationHistory = [];
     let currentAbortController = null;
@@ -124,6 +143,26 @@ wss.on('connection', (ws) => {
     ws.on('error', (err) => {
         console.error('[WebSocket] Socket error:', err?.message || err);
     });
+});
+
+// Mare hue (half-open) socket band karo, warna connection cap bhar jayega.
+const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+        if (!ws.isAlive) { ws.terminate(); continue; }
+        ws.isAlive = false;
+        ws.ping();
+    }
+}, 30_000);
+wss.on('close', () => clearInterval(heartbeat));
+
+wss.on('error', (err) => {
+    // Listen error server.on('error') bhi pakdega; yahan sirf throw rokna hai.
+    console.error('[WebSocket] Server error:', err?.message || err);
+});
+
+server.on('error', (err) => {
+    console.error(`[Server] Start nahi ho paya (${err.code || err.message}). Port ${config.PORT} busy hai to PORT badal kar chalao.`);
+    process.exit(1);
 });
 
 server.listen(config.PORT, config.HOST, () => {

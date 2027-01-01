@@ -170,6 +170,22 @@ export function extractCompleteSentences(buffer, flush = false) {
 }
 
 /**
+ * Agla candidate model try karna hai ya rukna hai?
+ * - 404 / model wali galti (band/decommissioned model): agla model chal sakta hai.
+ * - 429 (rate limit) / 5xx / network (status nahi): agla model try karo.
+ * - 401/403 (key galat): har model fail hoga, ruk jao.
+ * - Baaki 4xx (request galat): dusra model bhi wahi galti dega, ruk jao.
+ */
+export function shouldTryNextModel(status, code = '', message = '') {
+    if (status === 401 || status === 403) return false;
+    if (status === 404 || status === 429) return true;
+    if (status >= 400 && status < 500) {
+        return /model/i.test(`${code} ${message}`);
+    }
+    return true;
+}
+
+/**
  * Stream LLM completions chunk by chunk, splitting on sentence boundaries.
  * Supports cancellation via abortSignal.
  */
@@ -179,15 +195,16 @@ export async function* getLLMStream(messages, abortSignal = null) {
         return;
     }
 
+    // llama-3.3-70b-versatile Groq par band ho chuka hai (404 aata hai),
+    // isliye fallback list me nahi hai. Agar .env me purana model bacha bhi
+    // hai to 404 par agla model try hoga (neeche shouldTryNextModel).
     const candidateModels = [...new Set([
-        config.GROQ_MODEL || 'llama-3.3-70b-versatile',
-        'llama-3.3-70b-versatile',
+        config.GROQ_MODEL,
         'openai/gpt-oss-120b',
         'openai/gpt-oss-20b'
-    ])];
+    ].filter(Boolean))];
 
     let completion = null;
-    let selectedModel = candidateModels[0];
 
     for (const model of candidateModels) {
         if (abortSignal?.aborted) return;
@@ -205,14 +222,13 @@ export async function* getLLMStream(messages, abortSignal = null) {
                 max_tokens: maxTokens,
                 stream: true,
             }, reqOptions);
-            selectedModel = model;
             break;
         } catch (err) {
             if (abortSignal?.aborted) return;
             const status = err.status ?? err.statusCode ?? err.response?.status;
+            const code = err.code ?? err.error?.code ?? '';
             console.warn(`[LLM Service] Model ${model} failed (status ${status ?? 'unknown'}):`, err.message);
-            // 4xx = request/key/model ki galti, dusre model par retry bekaar hai
-            if (status >= 400 && status < 500) break;
+            if (!shouldTryNextModel(status, code, err.message)) break;
         }
     }
 

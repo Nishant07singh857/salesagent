@@ -48,7 +48,7 @@ def _abs_path(env_name: str, default_rel: str) -> str:
 
 PIPER_MODEL = _abs_path("PIPER_MODEL_PATH", "voices/hi_IN.onnx")
 PIPER_CONFIG = _abs_path("PIPER_CONFIG_PATH", "voices/hi_IN.onnx.json")
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "local")  # local | groq
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq")  # groq (tools ke saath) | local (sirf sales jawab, booking tool nahi)
 def _voice_gain() -> float:
     """VOICE_GAIN galat value par crash nahi — default 1.6, clamp 0.5-3.0."""
     try:
@@ -178,9 +178,9 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
     Groq LLM call + tool-calling loop.
     Returns: agent ka jawab (text).
     """
-    # Local Hindi+Hinglish trained model (default). Tools isme nahi hain;
-    # booking tools chahiye to .env me LLM_PROVIDER=groq rakho.
-    if LLM_PROVIDER == "local":
+    # Local model sirf tab jab khud chuna ho, ya Groq key hi na ho.
+    # Tools local me nahi hain; booking ke liye LLM_PROVIDER=groq rakho.
+    if LLM_PROVIDER == "local" or not GROQ_API_KEY:
         try:
             import local_model
             if local_model.available():
@@ -222,10 +222,11 @@ async def llm_reply(agent: dict, history: list, user_text: str) -> str:
                 except httpx.HTTPStatusError as ex:
                     log.warning("Groq model %s fail (%s)", model_name, type(ex).__name__)
                     code = ex.response.status_code
-                    if 400 <= code < 500 and code != 429:
-                        # Auth/bad-request galti dusre model se bhi nahi
-                        # sudhregi — retry band, call par khamoshi mat badhao.
+                    if code in (401, 403):
+                        # Key/auth galti dusre model se nahi sudhregi.
                         return "Haanji, ek second rukiye..."
+                    # 404 (mara hua model), 429 (rate limit) ya 5xx:
+                    # agla model try karo — fallback asal me chale.
                 except Exception as ex:
                     log.warning("Groq model %s fail (%s)", model_name, type(ex).__name__)
 

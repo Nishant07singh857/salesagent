@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-BACKUP = "/tmp/voice_agents_backup"
+BACKUP = os.path.join("/tmp", f"voice_agents_backup_{os.getpid()}")  # parallel run takraye nahi
 
 passed, failed = [], []
 

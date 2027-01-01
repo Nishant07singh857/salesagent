@@ -1,8 +1,7 @@
 """
 Local Hindi + Hinglish sales model (trained 2026-12-19).
 
-Base: Qwen/Qwen2.5-0.5B-Instruct + LoRA adapter trained on 1,800
-Hindi (Devanagari) + Hinglish (Roman Hindi) sales examples.
+Base (default): Qwen/Qwen2.5-0.5B-Instruct + LoRA adapter.
 Customer jis language me bole, agent usi language me jawab deta hai.
 
 Setup:
@@ -11,16 +10,31 @@ Setup:
   (adapter_model.safetensors + adapter_config.json + tokenizer.json).
   .env me LLM_PROVIDER=local set karo.
 
+1.5B adapter ke liye DONO env ek saath set karo, phir restart karo
+(env import-time par padha jata hai):
+  LOCAL_BASE_MODEL=Qwen/Qwen2.5-1.5B-Instruct
+  LOCAL_ADAPTER_PATH=<1.5B adapter folder>
+Sirf ek badla to adapter_config.json ke base_model_name_or_path se
+mismatch pakda jayega aur available() False dega — galat base par
+adapter load karne ki koshish nahi hogi.
+
 Note: ye chhota model hai — tool-calling (booking wagera) isme nahi hai.
 Tools chahiye to LLM_PROVIDER=groq rakho.
 """
+import json
 import logging
 import os
 import re
 import threading
 
-BASE_MODEL = os.getenv("LOCAL_BASE_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
-ADAPTER_PATH = os.getenv(
+def _env_or_default(name, default):
+    value = (os.getenv(name) or "").strip()
+    return value or default
+
+
+BASE_MODEL = _env_or_default("LOCAL_BASE_MODEL",
+                             "Qwen/Qwen2.5-0.5B-Instruct")
+ADAPTER_PATH = _env_or_default(
     "LOCAL_ADAPTER_PATH",
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "model", "hindi-hinglish-lora"),
@@ -30,7 +44,11 @@ log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "Tum sales representative Nishant ho. Customer ki language "
-    "me jawab do: Hindi, Hinglish ya English. 1-2 chhote sentences."
+    "me jawab do: Hindi, Hinglish ya English. 1-2 chhote sentences. "
+    "Daam, discount, EMI, guarantee, refund, cancel ya free trial par "
+    "khud koi vaada, number ya shart mat bolo. Guarantee hai ya nahi, "
+    "ye bhi mat bolo. Bolo: sahi jaankari likh kar WhatsApp par bhej "
+    "dunga, wahi final hogi."
 )
 
 _model = None
@@ -45,7 +63,7 @@ _load_failed_sig = None
 
 def _adapter_signature():
     """Teeno zaroori file ki haalat — badle to cache khud refresh."""
-    sig = []
+    sig = [(BASE_MODEL, ADAPTER_PATH)]
     for name in ("adapter_model.safetensors", "adapter_config.json",
                  "tokenizer.json", "tokenizer_config.json"):
         path = os.path.join(ADAPTER_PATH, name)
@@ -57,6 +75,23 @@ def _adapter_signature():
     return tuple(sig)
 
 
+def _base_mismatch():
+    """Adapter config ka base, chune hue BASE_MODEL se alag hai to
+    (config_base, BASE_MODEL) do; match/field-missing par None.
+    Config file hai par padha nahi ja raha to ("<unreadable>", BASE_MODEL)."""
+    path = os.path.join(ADAPTER_PATH, "adapter_config.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            config_base = json.load(fh).get("base_model_name_or_path")
+    except FileNotFoundError:
+        return None  # missing file available() ka size check pakdega
+    except (OSError, ValueError):
+        return ("<unreadable adapter_config.json>", BASE_MODEL)
+    if config_base and str(config_base).strip() != BASE_MODEL:
+        return (str(config_base).strip(), BASE_MODEL)
+    return None
+
+
 def available() -> bool:
     """Adapter tabhi ready jab safetensors + config + tokenizer teeno hon.
     Ek baar fail hua load yaad rakha jata hai — har turn par dobara
@@ -64,14 +99,23 @@ def available() -> bool:
     sig = _adapter_signature()
     if _avail_cache["sig"] == sig:
         return _avail_cache["ok"] and sig != _load_failed_sig
-    sizes = {name: size for name, size, _ in sig}
+    sizes = {name: size for name, size, _ in sig[1:]}
     ok = (sizes["adapter_model.safetensors"] > 0
           and sizes["adapter_config.json"] > 0
           and (sizes["tokenizer.json"] > 0
                or sizes["tokenizer_config.json"] > 0))
     if not ok:
-        missing = [n for n, size, _ in sig if size == 0]
+        missing = [n for n, size, _ in sig[1:] if size == 0]
         log.warning("Local adapter adhura hai, missing: %s", ", ".join(missing))
+    else:
+        mismatch = _base_mismatch()
+        if mismatch:
+            ok = False
+            log.warning(
+                "Local adapter/base mismatch: adapter_config.json ka base "
+                "%r hai, LOCAL_BASE_MODEL %r hai. Dono ek hi model ke rakho "
+                "(LOCAL_BASE_MODEL + LOCAL_ADAPTER_PATH) aur restart karo.",
+                mismatch[0], mismatch[1])
     _avail_cache.update(sig=sig, ok=ok)
     return ok and sig != _load_failed_sig
 
@@ -87,6 +131,12 @@ def _load():
             if sig == _load_failed_sig:
                 raise RuntimeError("Local model pehle fail ho chuka hai; "
                                    "adapter files theek karke restart karo.")
+            mismatch = _base_mismatch()
+            if mismatch:
+                raise RuntimeError(
+                    "Local adapter/base mismatch: adapter ka base "
+                    f"{mismatch[0]!r}, LOCAL_BASE_MODEL {mismatch[1]!r}. "
+                    "Dono env ek hi model ke set karke restart karo.")
             try:
                 import torch
                 from peft import PeftModel

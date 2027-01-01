@@ -70,3 +70,21 @@ voice-agents/data/*
 !voice-agents/data/faq.md
 !voice-agents/data/slots.json
 !voice-agents/data/*.sample.*
+
+# Model binaries (adapter ke alawa bhi — galti se commit na ho)
+voice-agents/model/**/*.bin
+voice-agents/model/**/*.gguf
+voice-agents/model/**/*.pt
+voice-agents/model/**/*.pth
+*.onnx
+*.onnx.json
+*.gguf
+
+# Keys / certificates — kabhi commit nahi
+*.pem
+*.key
+
+# Python test/cache artifacts
+.pytest_cache/
+.coverage
+htmlcov/

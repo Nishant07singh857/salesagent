@@ -4,6 +4,8 @@
   "description": "Real-time Hindi, Hinglish and English voice agent using Groq and Edge-TTS",
   "main": "src/server.js",
   "type": "module",
+  "private": true,
+  "engines": { "node": ">=18" },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js"

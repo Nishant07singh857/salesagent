@@ -11,6 +11,10 @@ import csv
 import json
 import os
 import re
+import threading
+
+# Ek saath do call aayein to slot double-book / file aadhi na likhe.
+_LOCK = threading.RLock()
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
 
@@ -43,8 +47,11 @@ def _load_json(name, default):
 
 def _save_json(name, obj):
     os.makedirs(DATA, exist_ok=True)
-    with open(os.path.join(DATA, name), "w", encoding="utf-8") as f:
+    path = os.path.join(DATA, name)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)  # atomic: crash par purani file sahi-salmat
 
 
 def check_slots(date: str) -> str:
@@ -56,6 +63,11 @@ def check_slots(date: str) -> str:
 
 
 def book_appointment(name: str, phone: str, date: str, time: str) -> str:
+    with _LOCK:
+        return _book_appointment_locked(name, phone, date, time)
+
+
+def _book_appointment_locked(name: str, phone: str, date: str, time: str) -> str:
     contact, err = _valid_contact(name, phone)
     if err:
         return f"Booking nahi hui: {err}."
@@ -117,15 +129,22 @@ def save_lead(name: str, phone: str, need: str, budget: str, timeline: str) -> s
     return f"Lead save ho gayi: {name} ({phone})"
 
 
+def _csv_safe(cell) -> str:
+    # Excel/Sheets me = + - @ se shuru cell formula ban jata hai — rok do.
+    text = str(cell)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
 def _append_lead_row(row):
-    os.makedirs(DATA, exist_ok=True)
-    path = os.path.join(DATA, "leads.csv")
-    new = not os.path.exists(path)
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new:
-            w.writerow(["name", "phone", "need", "budget", "timeline"])
-        w.writerow(row)
+    with _LOCK:
+        os.makedirs(DATA, exist_ok=True)
+        path = os.path.join(DATA, "leads.csv")
+        new = not os.path.exists(path)
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["name", "phone", "need", "budget", "timeline"])
+            w.writerow([_csv_safe(c) for c in row])
 
 
 def dispatch(tool_name: str, args: dict) -> str:
